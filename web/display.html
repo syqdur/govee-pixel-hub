@@ -339,12 +339,16 @@ function drawClockCorner(buf, now) {
   const d = new Date();
   const hh = String(d.getHours()).padStart(2, '0');
   const mm = String(d.getMinutes()).padStart(2, '0');
-  const colon = (Math.floor(now / 500) % 2 === 0) ? ':' : ' ';
-  const timeText = `${hh}${colon}${mm}`;
-  const fullW = measureBitmapText(`${hh}:${mm}`);
+  const hhW = measureBitmapText(hh);
+  const colonW = measureBitmapText(':');
+  const fullW = hhW + 1 + colonW + 1 + measureBitmapText(mm);
   const x0 = COLS - fullW - 2;
   const y0 = 2;
-  drawBitmapText(buf, timeText, x0, y0, 245, 248, 255);
+
+  drawBitmapText(buf, hh, x0, y0, 245, 248, 255);
+  const pulse = 0.52 + 0.48 * (0.5 + 0.5 * Math.sin(now * 0.004));
+  drawBitmapText(buf, ':', x0 + hhW + 1, y0, Math.round(245 * pulse), Math.round(248 * pulse), Math.round(255 * pulse));
+  drawBitmapText(buf, mm, x0 + hhW + 1 + colonW + 1, y0, 245, 248, 255);
 }
 
 function render(now) {
