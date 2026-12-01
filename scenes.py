@@ -1286,6 +1286,37 @@ def wow_scene(stats):
     return _encode(frames, durations)
 
 
+def ambient_companion_scene(thumbnail_bytes=None):
+    """Pure 32x32 breathing ambient glow in the current album cover's colors (Monitor-2 companion)."""
+    base_rgb = (60, 140, 220)
+    if thumbnail_bytes:
+        try:
+            with Image.open(io.BytesIO(thumbnail_bytes)) as img:
+                small = img.convert("RGB").resize((8, 8), Image.Resampling.BILINEAR)
+                pixels = list(small.getdata())
+                # Pick brightest saturated pixel or average
+                best = max(pixels, key=lambda c: (max(c) - min(c)) * 2 + sum(c) * 0.2)
+                base_rgb = _normalize_glow_color(best)
+        except Exception:
+            pass
+
+    cr, cg, cb = base_rgb
+    frames, durations = [], []
+    n_frames = 12
+    for i in range(n_frames):
+        pulse = 0.5 + 0.5 * math.sin((i / n_frames) * 2.0 * math.pi)
+        intensity = 0.42 + 0.58 * pulse
+        img = Image.new("RGB", (32, 32), (0, 0, 0))
+        for gy in range(32):
+            for gx in range(32):
+                dist = math.hypot(gx - 15.5, gy - 15.5) / 22.0
+                falloff = max(0.18, 1.0 - dist * 0.68) * intensity
+                img.putpixel((gx, gy), (int(cr * falloff), int(cg * falloff), int(cb * falloff)))
+        frames.append(img)
+        durations.append(350)
+    return _encode(frames, durations)
+
+
 def first_frames(gif, count=4):
     """Decode a few frames (for previews/tests)."""
     with Image.open(io.BytesIO(gif)) as image:

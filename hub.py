@@ -158,6 +158,7 @@ DEFAULT_CONFIG = {
     "monitor2_audio_breath": True,
     "monitor2_led_matrix": True,
     "monitor2_show_clock": True,
+    "monitor2_govee_mode": "clock",
     "monitor2_marquee_speed": 18,
     "monitor2_eq_speed": 1.0,
     "monitor2_breath_speed": 1.0,
@@ -399,7 +400,25 @@ class PixelHub:
                 try:
                     active = self.priority_manager.get_active_plugin()
                     if active:
+                        render_plugin = active
+                        render_label = active.name
+                        custom_render = None
                         key = (active.name, active.get_state_key())
+
+                        if self.config.get("monitor2_enabled", False) and active.name == "spotify":
+                            comp_mode = self.config.get("monitor2_govee_mode", "clock")
+                            if comp_mode == "clock":
+                                render_plugin = self.clock
+                                render_label = "clock"
+                                key = ("companion_clock", self.clock.get_state_key())
+                            elif comp_mode == "ambient":
+                                import scenes
+                                track_key = getattr(self.spotify, "_cached_track_key", None)
+                                thumb = getattr(self.spotify, "_cached_thumbnail", None)
+                                render_label = "ambient"
+                                key = ("companion_ambient", track_key)
+                                custom_render = lambda t=thumb: scenes.ambient_companion_scene(t)
+
                         now = time.monotonic()
 
                         if key != self.shown_key:
@@ -410,13 +429,13 @@ class PixelHub:
                             elif now - pending_time >= DEBOUNCE_SECONDS:
                                 # State has stayed stable for DEBOUNCE_SECONDS -> check upload gap
                                 if now - last_upload_finish >= MIN_UPLOAD_GAP:
-                                    gif_bytes, dur = active.render()
+                                    gif_bytes, dur = custom_render() if custom_render else render_plugin.render()
                                     if gif_bytes:
                                         if gif_bytes == self.ble_driver.last_gif and self.ble_driver.last_error is None:
                                             self.shown_key = key
                                             pending_key = None
                                         else:
-                                            await self.ble_driver.upload(gif_bytes, label=active.name)
+                                            await self.ble_driver.upload(gif_bytes, label=render_label)
                                             self.shown_key = key
                                             pending_key = None
                                             last_upload_finish = time.monotonic()
