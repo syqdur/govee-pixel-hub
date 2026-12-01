@@ -339,11 +339,11 @@ const SPOTIFY_LOGO_9X9 = [
   '001111100',
 ];
 
-function measureBitmapText(text) {
+function measureBitmapText(text, useSpotifyLogo = true) {
   let w = 0;
   for (const ch of text) {
     if (ch === '•') {
-      w += 9 + 1;
+      w += (useSpotifyLogo ? 9 : 5) + 1;
       continue;
     }
     const g = FONT_5X7[ch] || FONT_5X7[ch.toUpperCase()] || FONT_5X7[' '];
@@ -352,10 +352,10 @@ function measureBitmapText(text) {
   return Math.max(0, w - 1);
 }
 
-function drawBitmapText(buf, text, startX, startY, r, g, b, clipMinX = 0, clipMaxX = COLS - 1) {
+function drawBitmapText(buf, text, startX, startY, r, g, b, clipMinX = 0, clipMaxX = COLS - 1, useSpotifyLogo = true) {
   let cursorX = Math.round(startX);
   for (const ch of text) {
-    if (ch === '•') {
+    if (ch === '•' && useSpotifyLogo) {
       const gw = 9;
       if (cursorX + gw >= clipMinX && cursorX <= clipMaxX) {
         for (let row = 0; row < 9; row++) {
@@ -508,6 +508,25 @@ function render(now) {
       }
     }
 
+    // 1b. Optional translucent Spotify watermark circle behind cover
+    if (cfg.monitor2_spotify_bg_logo !== false) {
+      const wmCx = COLS / 2;
+      const wmCy = coverY0 + COVER_SIZE / 2;
+      const wmR = 23;
+      const wmAlpha = 0.22 + smoothBass * 0.16;
+      for (let y = Math.max(0, Math.floor(wmCy - wmR)); y < Math.min(46, Math.ceil(wmCy + wmR)); y++) {
+        for (let x = Math.max(0, Math.floor(wmCx - wmR)); x < Math.min(COLS, Math.ceil(wmCx + wmR)); x++) {
+          const dx = x - wmCx;
+          const dy = y - wmCy;
+          const d = Math.hypot(dx, dy);
+          if (d <= wmR) {
+            const ringGlow = d > wmR - 2.5 ? 1.15 : 0.78;
+            setPixel(fb, x, y, 29, 185, 84, Math.min(0.45, wmAlpha * ringGlow));
+          }
+        }
+      }
+    }
+
     // 2. Full-width pixel-accurate Live Equalizer (2-LED bars with 1-LED gap on left & right wings)
     if (cfg.monitor2_live_eq) {
       const leftEnd = coverX0 - 3;
@@ -644,22 +663,23 @@ function render(now) {
     if (COLS % 2 === 0) setPixel(fb, midX - 1, 46, 255, 255, 255, 1);
 
     // 6. Full-width 60 FPS pixel-bitmap marquee (y=48..54, 9x9 logo at y=47..55)
+    const useSpotifySep = cfg.monitor2_spotify_logo_sep !== false;
     const label = `${(sp.artist || '').toUpperCase()}  •  ${(sp.title || 'SPOTIFY').toUpperCase()}`;
     if (label !== lastMarqueeKey) {
       lastMarqueeKey = label;
       marqueeOffset = 10;
     }
-    const textW = measureBitmapText(label);
+    const textW = measureBitmapText(label, useSpotifySep);
     const gap = 22;
     if (textW <= COLS - 6) {
-      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 48, 255, 255, 255);
+      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 48, 255, 255, 255, 0, COLS - 1, useSpotifySep);
     } else {
       marqueeOffset -= marqueeSpeed * dt; // Configurable 60 FPS pixel scroll
       if (marqueeOffset < -(textW + gap)) {
         marqueeOffset += (textW + gap);
       }
-      drawBitmapText(fb, label, marqueeOffset, 48, 255, 255, 255);
-      drawBitmapText(fb, label, marqueeOffset + textW + gap, 48, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset, 48, 255, 255, 255, 0, COLS - 1, useSpotifySep);
+      drawBitmapText(fb, label, marqueeOffset + textW + gap, 48, 255, 255, 255, 0, COLS - 1, useSpotifySep);
     }
 
     // 7. Track current time (left), progress bar + playhead (middle), and end time (right) at y=57..63

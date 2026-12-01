@@ -612,6 +612,20 @@
             <span class="slider"></span>
           </label>
         </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>Spotify-Logo als Trenner (Artist • Track):</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2SpotifyLogoSepToggle" checked onchange="toggleConfig('monitor2_spotify_logo_sep', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>Transparentes Spotify-Logo hinter Cover:</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2SpotifyBgLogoToggle" checked onchange="toggleConfig('monitor2_spotify_bg_logo', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
         <div class="stat-row" style="margin-top: 8px; align-items: center;">
           <span>Anzeige auf Govee-Panel (wenn 2. Monitor aktiv):</span>
           <select id="monitor2GoveeModeSelect" onchange="toggleConfig('monitor2_govee_mode', this.value)">
@@ -956,6 +970,12 @@
           }
           if (document.getElementById('monitor2ShowClockToggle')) {
             document.getElementById('monitor2ShowClockToggle').checked = data.config.monitor2_show_clock !== false;
+          }
+          if (document.getElementById('monitor2SpotifyLogoSepToggle')) {
+            document.getElementById('monitor2SpotifyLogoSepToggle').checked = data.config.monitor2_spotify_logo_sep !== false;
+          }
+          if (document.getElementById('monitor2SpotifyBgLogoToggle')) {
+            document.getElementById('monitor2SpotifyBgLogoToggle').checked = data.config.monitor2_spotify_bg_logo !== false;
           }
           if (document.getElementById('monitor2GoveeModeSelect')) {
             document.getElementById('monitor2GoveeModeSelect').value = data.config.monitor2_govee_mode || 'clock';
