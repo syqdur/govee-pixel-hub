@@ -53,8 +53,15 @@ class BlePixelClient:
         unlock = (lambda: [command(0xB2, secret)]) if secret else None
 
         if self.cached_device is None:
-            from bleak.backends.device import BLEDevice
-            self.cached_device = BLEDevice(ADDRESS, "Govee_H6630_0F99", None)
+            try:
+                self.cached_device = await BleakScanner.find_device_by_address(
+                    ADDRESS, timeout=5.0, scanning_mode="passive"
+                )
+            except Exception:
+                self.cached_device = None
+            if self.cached_device is None:
+                from bleak.backends.device import BLEDevice
+                self.cached_device = BLEDevice(ADDRESS, "Govee_H6630_0F99", None)
 
         self.connection = GoveeConnection(
             self.cached_device,
