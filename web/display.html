@@ -92,7 +92,10 @@ let smoothLevel = 0;
 
 let coverReady = false;
 let coverTrackKey = '';
-let coverPixels = null; // Uint8ClampedArray (20*20*4)
+let coverPixels = null; // Uint8ClampedArray (36*36*4)
+let prevCoverPixels = null;
+let songTransitionStart = 0;
+const SONG_TRANSITION_MS = 900;
 let accentColor = [90, 170, 255];
 let secondaryColor = [200, 90, 180];
 
@@ -185,6 +188,10 @@ function toggleFullscreen() {
 document.getElementById('stage').addEventListener('dblclick', toggleFullscreen);
 
 function extractCoverPixels(img) {
+  if (coverPixels) {
+    prevCoverPixels = new Uint8ClampedArray(coverPixels);
+    songTransitionStart = performance.now();
+  }
   cover20Ctx.clearRect(0, 0, COVER_SIZE, COVER_SIZE);
   cover20Ctx.drawImage(img, 0, 0, COVER_SIZE, COVER_SIZE);
   const data = cover20Ctx.getImageData(0, 0, COVER_SIZE, COVER_SIZE).data;
@@ -441,10 +448,16 @@ function render(now) {
     }
 
     // 3. True 36x36 pixel-art album cover centered at (coverX0, 5) with soft 2px edge feathering + subtle micro-animations
+    const transElapsed = songTransitionStart > 0 ? (now - songTransitionStart) : SONG_TRANSITION_MS + 1;
+    const transT = transElapsed < SONG_TRANSITION_MS ? Math.min(1, transElapsed / SONG_TRANSITION_MS) : 1;
+    const inTransition = transT < 1;
+
     if (coverReady && coverPixels) {
       // Gentle diagonal sheen sweep
       const sheenCycle = (now * 0.00045 * Math.max(0.1, coverAnimSpeed)) % 3.2;
       const sheenPos = sheenCycle * COVER_SIZE - 10;
+      const maxCoverRadius = COVER_SIZE * 0.72;
+      const revealRadius = transT * maxCoverRadius;
 
       for (let py = 0; py < COVER_SIZE; py++) {
         for (let px = 0; px < COVER_SIZE; px++) {
@@ -455,6 +468,22 @@ function render(now) {
           let r = coverPixels[idx];
           let g = coverPixels[idx + 1];
           let b = coverPixels[idx + 2];
+
+          // Radial pixel-iris reveal from previous cover on song change
+          if (inTransition && prevCoverPixels) {
+            const distC = Math.hypot(px - (COVER_SIZE - 1) / 2, py - (COVER_SIZE - 1) / 2);
+            if (distC > revealRadius) {
+              r = prevCoverPixels[idx];
+              g = prevCoverPixels[idx + 1];
+              b = prevCoverPixels[idx + 2];
+            } else if (Math.abs(distC - revealRadius) < 1.6) {
+              // Bright glowing transition ring on the cover edge
+              const ring = 1 - Math.abs(distC - revealRadius) / 1.6;
+              r = Math.min(255, Math.round(r + (255 - r) * ring * 0.85));
+              g = Math.min(255, Math.round(g + (255 - g) * ring * 0.85));
+              b = Math.min(255, Math.round(b + (255 - b) * ring * 0.85));
+            }
+          }
 
           // Subtle diagonal highlight sheen
           if (coverAnimSpeed > 0) {
@@ -469,6 +498,24 @@ function render(now) {
           }
 
           setPixel(fb, coverX0 + px, coverY0 + py, r, g, b, alpha);
+        }
+      }
+
+      // Expanding full-width shockwave pulse across the LED matrix on song change
+      if (inTransition) {
+        const waveR = transT * (COLS * 0.62);
+        const waveFade = (1 - transT) * 0.85;
+        const centerY = coverY0 + COVER_SIZE / 2;
+        const centerX = COLS / 2;
+        for (let y = 0; y < 48; y++) {
+          for (let x = 0; x < COLS; x++) {
+            const d = Math.hypot(x - centerX, (y - centerY) * 1.15);
+            const diff = Math.abs(d - waveR);
+            if (diff < 2.0) {
+              const intensity = (1 - diff / 2.0) * waveFade;
+              setPixel(fb, x, y, Math.min(255, ar + 80), Math.min(255, ag + 80), Math.min(255, ab + 80), intensity);
+            }
+          }
         }
       }
 
