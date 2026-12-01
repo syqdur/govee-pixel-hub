@@ -322,23 +322,33 @@ function render(now) {
     const [ar, ag, ab] = accentColor;
     const [sr, sg, sb] = secondaryColor;
 
-    // 1. Full-width pixel-accurate ambient aura (breathing with bass + gentle sine)
+    // 1. Edge-matched full-width ambient aura (extends cover edge colors outward + breathes with bass)
     const sineBreath = 0.55 + 0.45 * Math.sin(now * 0.0014);
     const audioBoost = cfg.monitor2_audio_breath ? smoothBass * 0.9 + smoothLevel * 0.25 : 0;
-    const auraStrength = Math.min(1.0, 0.35 + sineBreath * 0.25 + audioBoost * 0.65);
+    const auraStrength = Math.min(1.0, 0.40 + sineBreath * 0.22 + audioBoost * 0.62);
 
     const coverX0 = Math.floor((COLS - COVER_SIZE) / 2);
     const coverY0 = 5;
 
-    for (let y = 0; y < 47; y++) {
+    for (let y = 0; y < 48; y++) {
+      const cy = Math.max(0, Math.min(COVER_SIZE - 1, y - coverY0));
       for (let x = 0; x < COLS; x++) {
-        const dx = (x - COLS * 0.5) / (COLS * 0.55);
-        const dy = (y - 23) / 26;
+        let er = ar, eg = ag, eb = ab;
+        if (coverReady && coverPixels) {
+          const cx = x < coverX0 ? 0 : (x >= coverX0 + COVER_SIZE ? COVER_SIZE - 1 : x - coverX0);
+          const eidx = (cy * COVER_SIZE + cx) * 4;
+          // Blend sampled edge color with cover accent for smooth gradient
+          er = Math.round(coverPixels[eidx] * 0.68 + ar * 0.32);
+          eg = Math.round(coverPixels[eidx + 1] * 0.68 + ag * 0.32);
+          eb = Math.round(coverPixels[eidx + 2] * 0.68 + ab * 0.32);
+        }
+        const dx = (x - COLS * 0.5) / (COLS * 0.56);
+        const dy = (y - 23) / 28;
         const dist = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-        const falloff = Math.max(0.14, 1 - dist * 0.75) * auraStrength;
-        const r = Math.round((ar * (1 - dist) + sr * dist) * falloff * 0.72);
-        const g = Math.round((ag * (1 - dist) + sg * dist) * falloff * 0.72);
-        const b = Math.round((ab * (1 - dist) + sb * dist) * falloff * 0.72);
+        const falloff = Math.max(0.18, 1 - dist * 0.68) * auraStrength;
+        const r = Math.round(er * falloff * 0.82);
+        const g = Math.round(eg * falloff * 0.82);
+        const b = Math.round(eb * falloff * 0.82);
         setPixel(fb, x, y, r, g, b, 1);
       }
     }
@@ -371,12 +381,14 @@ function render(now) {
       }
     }
 
-    // 3. True 36x36 pixel-art album cover centered at (coverX0, 5)
+    // 3. True 36x36 pixel-art album cover centered at (coverX0, 5) with soft 2px edge feathering
     if (coverReady && coverPixels) {
       for (let py = 0; py < COVER_SIZE; py++) {
         for (let px = 0; px < COVER_SIZE; px++) {
           const idx = (py * COVER_SIZE + px) * 4;
-          setPixel(fb, coverX0 + px, coverY0 + py, coverPixels[idx], coverPixels[idx+1], coverPixels[idx+2], 1);
+          const edgeDist = Math.min(px, py, COVER_SIZE - 1 - px, COVER_SIZE - 1 - py);
+          const alpha = edgeDist === 0 ? 0.48 : (edgeDist === 1 ? 0.82 : 1.0);
+          setPixel(fb, coverX0 + px, coverY0 + py, coverPixels[idx], coverPixels[idx+1], coverPixels[idx+2], alpha);
         }
       }
     }
