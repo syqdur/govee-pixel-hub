@@ -16,21 +16,21 @@
   }
   .stage {
     width: 100vw; height: 100vh;
+    background: #000;
+    position: relative;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #000;
-    position: relative;
   }
   canvas {
     display: block;
-    border-radius: 18px;
-    box-shadow: 0 0 80px rgba(0,0,0,0.95);
+    width: 100vw;
+    height: 100vh;
   }
   .hud-controls {
     position: fixed;
-    top: 16px;
-    right: 16px;
+    top: 14px;
+    right: 14px;
     display: flex;
     gap: 8px;
     opacity: 0;
@@ -39,9 +39,9 @@
   }
   .stage:hover .hud-controls { opacity: 1; }
   .hud-btn {
-    background: rgba(20, 22, 30, 0.78);
+    background: rgba(15, 18, 26, 0.82);
     color: #e2e8f0;
-    border: 1px solid rgba(255,255,255,0.16);
+    border: 1px solid rgba(255,255,255,0.18);
     border-radius: 999px;
     padding: 7px 14px;
     font-size: 12px;
@@ -49,7 +49,7 @@
     backdrop-filter: blur(8px);
     text-decoration: none;
   }
-  .hud-btn:hover { background: rgba(45, 52, 72, 0.92); color: #fff; }
+  .hud-btn:hover { background: rgba(45, 52, 72, 0.94); color: #fff; }
 </style>
 </head>
 <body>
@@ -65,32 +65,111 @@
 const canvas = document.getElementById('hubCanvas');
 const ctx = canvas.getContext('2d');
 
+const ROWS = 32;
+let COLS = 57;
+
+// Offscreen integer pixel framebuffer (COLS x 32) — every LED is one true pixel!
+const fbCanvas = document.createElement('canvas');
+const fbCtx = fbCanvas.getContext('2d', { willReadFrequently: true });
+
+// Offscreen 20x20 quantized album cover
+const cover20Canvas = document.createElement('canvas');
+cover20Canvas.width = 20;
+cover20Canvas.height = 20;
+const cover20Ctx = cover20Canvas.getContext('2d', { willReadFrequently: true });
+
+// Offscreen 32x32 non-Spotify hub frame
+const frame32Canvas = document.createElement('canvas');
+frame32Canvas.width = 32;
+frame32Canvas.height = 32;
+const frame32Ctx = frame32Canvas.getContext('2d', { willReadFrequently: true });
+
 let state = null;
 let smoothBands = new Array(16).fill(0);
 let smoothBass = 0;
 let smoothLevel = 0;
 
-let coverImg = new Image();
-coverImg.crossOrigin = 'anonymous';
-let coverTrackKey = '';
 let coverReady = false;
+let coverTrackKey = '';
+let coverPixels = null; // Uint8ClampedArray (20*20*4)
 let accentColor = [90, 170, 255];
-let secondaryColor = [220, 100, 180];
+let secondaryColor = [200, 90, 180];
 
-let liveFrameImg = new Image();
+let liveFrameReady = false;
 let lastFrameFetch = 0;
 
-let marqueeX = 0;
+let marqueeOffset = 0;
 let lastMarqueeKey = '';
 let lastTs = performance.now();
 
+// Crisp 5x7 pixel bitmap font (matching H6630 LED matrix)
+const FONT_5X7 = {
+  'A': ['01110','10001','10001','11111','10001','10001','10001'],
+  'B': ['11110','10001','10001','11110','10001','10001','11110'],
+  'C': ['01110','10001','10000','10000','10000','10001','01110'],
+  'D': ['11110','10001','10001','10001','10001','10001','11110'],
+  'E': ['11111','10000','10000','11110','10000','10000','11111'],
+  'F': ['11111','10000','10000','11110','10000','10000','10000'],
+  'G': ['01110','10001','10000','10111','10001','10001','01110'],
+  'H': ['10001','10001','10001','11111','10001','10001','10001'],
+  'I': ['01110','00100','00100','00100','00100','00100','01110'],
+  'J': ['00111','00010','00010','00010','10010','10010','01100'],
+  'K': ['10001','10010','10100','11000','10100','10010','10001'],
+  'L': ['10000','10000','10000','10000','10000','10000','11111'],
+  'M': ['10001','11011','10101','10101','10001','10001','10001'],
+  'N': ['10001','11001','10101','10011','10001','10001','10001'],
+  'O': ['01110','10001','10001','10001','10001','10001','01110'],
+  'P': ['11110','10001','10001','11110','10000','10000','10000'],
+  'Q': ['01110','10001','10001','10001','10101','10010','01101'],
+  'R': ['11110','10001','10001','11110','10100','10010','10001'],
+  'S': ['01111','10000','10000','01110','00001','00001','11110'],
+  'T': ['11111','00100','00100','00100','00100','00100','00100'],
+  'U': ['10001','10001','10001','10001','10001','10001','01110'],
+  'V': ['10001','10001','10001','10001','10001','01010','00100'],
+  'W': ['10001','10001','10001','10101','10101','11011','10001'],
+  'X': ['10001','10001','01010','00100','01010','10001','10001'],
+  'Y': ['10001','10001','01010','00100','00100','00100','00100'],
+  'Z': ['11111','00001','00010','00100','01000','10000','11111'],
+  'Ä': ['01010','00000','01110','10001','11111','10001','10001'],
+  'Ö': ['01010','00000','01110','10001','10001','10001','01110'],
+  'Ü': ['01010','00000','10001','10001','10001','10001','01110'],
+  'ß': ['01110','10001','10001','11110','10001','10001','11100'],
+  '0': ['01110','10011','10101','10101','11001','10001','01110'],
+  '1': ['00100','01100','00100','00100','00100','00100','01110'],
+  '2': ['01110','10001','00001','00110','01000','10000','11111'],
+  '3': ['11110','00001','00001','01110','00001','00001','11110'],
+  '4': ['00010','00110','01010','10010','11111','00010','00010'],
+  '5': ['11111','10000','11110','00001','00001','10001','01110'],
+  '6': ['01110','10000','11110','10001','10001','10001','01110'],
+  '7': ['11111','00001','00010','00100','01000','01000','01000'],
+  '8': ['01110','10001','10001','01110','10001','10001','01110'],
+  '9': ['01110','10001','10001','01111','00001','00001','01110'],
+  '-': ['00000','00000','00000','11111','00000','00000','00000'],
+  '+': ['00000','00100','00100','11111','00100','00100','00000'],
+  ':': ['00000','00100','00100','00000','00100','00100','00000'],
+  '.': ['00000','00000','00000','00000','00000','01100','01100'],
+  ',': ['00000','00000','00000','00000','00100','00100','01000'],
+  '!': ['00100','00100','00100','00100','00100','00000','00100'],
+  '?': ['01110','10001','00010','00100','00100','00000','00100'],
+  '/': ['00001','00010','00100','00100','01000','10000','00000'],
+  '(': ['00010','00100','01000','01000','01000','00100','00010'],
+  ')': ['01000','00100','00010','00010','00010','00100','01000'],
+  '&': ['01100','10010','10100','01000','10101','10010','01101'],
+  '°': ['01100','10010','10010','01100','00000','00000','00000'],
+  '•': ['00000','00000','01110','01110','01110','00000','00000'],
+  "'": ['00100','00100','01000','00000','00000','00000','00000'],
+  ' ': ['000','000','000','000','000','000','000'],
+};
+
 function resizeCanvas() {
-  const size = Math.max(320, Math.floor(Math.min(window.innerWidth, window.innerHeight) * 0.92));
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  canvas.style.width = size + 'px';
-  canvas.style.height = size + 'px';
-  canvas.width = Math.floor(size * dpr);
-  canvas.height = Math.floor(size * dpr);
+  canvas.width = Math.floor(vw * dpr);
+  canvas.height = Math.floor(vh * dpr);
+  COLS = Math.max(32, Math.round(ROWS * (vw / vh)));
+  fbCanvas.width = COLS;
+  fbCanvas.height = ROWS;
 }
 window.addEventListener('resize', resizeCanvas);
 resizeCanvas();
@@ -104,36 +183,34 @@ function toggleFullscreen() {
 }
 document.getElementById('stage').addEventListener('dblclick', toggleFullscreen);
 
-function extractCoverColors(img) {
-  try {
-    const off = document.createElement('canvas');
-    off.width = 16; off.height = 16;
-    const octx = off.getContext('2d');
-    octx.drawImage(img, 0, 0, 16, 16);
-    const data = octx.getImageData(0, 0, 16, 16).data;
-    let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
-    let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
-    for (let i = 0; i < data.length; i += 4) {
-      const r = data[i], g = data[i+1], b = data[i+2];
-      const max = Math.max(r, g, b), min = Math.min(r, g, b);
-      const sat = max > 0 ? (max - min) / max : 0;
-      if (max > 40 && sat > 0.22) {
-        r1 += r; g1 += g; b1 += b; c1++;
-      } else if (max > 25) {
-        r2 += r; g2 += g; b2 += b; c2++;
-      }
+function extractCoverPixels(img) {
+  cover20Ctx.clearRect(0, 0, 20, 20);
+  cover20Ctx.drawImage(img, 0, 0, 20, 20);
+  const data = cover20Ctx.getImageData(0, 0, 20, 20).data;
+  coverPixels = new Uint8ClampedArray(data);
+
+  let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
+  let r2 = 0, g2 = 0, b2 = 0, c2 = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i], g = data[i+1], b = data[i+2];
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const sat = max > 0 ? (max - min) / max : 0;
+    if (max > 38 && sat > 0.22) {
+      r1 += r; g1 += g; b1 += b; c1++;
+    } else if (max > 25) {
+      r2 += r; g2 += g; b2 += b; c2++;
     }
-    if (c1 > 0) {
-      accentColor = [Math.round(r1 / c1), Math.round(g1 / c1), Math.round(b1 / c1)];
-    } else if (c2 > 0) {
-      accentColor = [Math.round(r2 / c2), Math.round(g2 / c2), Math.round(b2 / c2)];
-    }
-    secondaryColor = [
-      Math.min(255, Math.round(accentColor[0] * 0.7 + 70)),
-      Math.min(255, Math.round(accentColor[1] * 0.7 + 40)),
-      Math.min(255, Math.round(accentColor[2] * 0.7 + 90)),
-    ];
-  } catch (e) {}
+  }
+  if (c1 > 0) {
+    accentColor = [Math.round(r1 / c1), Math.round(g1 / c1), Math.round(b1 / c1)];
+  } else if (c2 > 0) {
+    accentColor = [Math.round(r2 / c2), Math.round(g2 / c2), Math.round(b2 / c2)];
+  }
+  secondaryColor = [
+    Math.min(255, Math.round(accentColor[0] * 0.65 + 80)),
+    Math.min(255, Math.round(accentColor[1] * 0.65 + 40)),
+    Math.min(255, Math.round(accentColor[2] * 0.65 + 95)),
+  ];
 }
 
 async function pollState() {
@@ -148,20 +225,24 @@ async function pollState() {
         coverTrackKey = tKey;
         const img = new Image();
         img.onload = () => {
-          coverImg = img;
+          extractCoverPixels(img);
           coverReady = true;
-          extractCoverColors(img);
         };
         img.src = '/api/spotify-cover?t=' + Date.now();
       } else if (!next.has_cover) {
         coverReady = false;
+        coverPixels = null;
       }
 
       const now = performance.now();
       if (next.active_plugin !== 'spotify' && now - lastFrameFetch > 450) {
         lastFrameFetch = now;
         const fimg = new Image();
-        fimg.onload = () => { liveFrameImg = fimg; };
+        fimg.onload = () => {
+          frame32Ctx.clearRect(0, 0, 32, 32);
+          frame32Ctx.drawImage(fimg, 0, 0, 32, 32);
+          liveFrameReady = true;
+        };
         fimg.src = '/api/live.png?t=' + Date.now();
       }
     }
@@ -170,37 +251,49 @@ async function pollState() {
 }
 pollState();
 
-function drawLedGridOverlay(W, H) {
-  const step = W / 32;
-  ctx.save();
-  ctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
-  ctx.lineWidth = Math.max(1, step * 0.14);
-  for (let i = 1; i < 32; i++) {
-    const p = Math.round(i * step) + 0.5;
-    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, H); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(W, p); ctx.stroke();
+function setPixel(buf, x, y, r, g, b, alpha = 1) {
+  if (x < 0 || x >= COLS || y < 0 || y >= ROWS) return;
+  const idx = (y * COLS + x) * 4;
+  if (alpha >= 0.999) {
+    buf[idx] = r; buf[idx+1] = g; buf[idx+2] = b; buf[idx+3] = 255;
+  } else {
+    const inv = 1 - alpha;
+    buf[idx] = Math.round(buf[idx] * inv + r * alpha);
+    buf[idx+1] = Math.round(buf[idx+1] * inv + g * alpha);
+    buf[idx+2] = Math.round(buf[idx+2] * inv + b * alpha);
+    buf[idx+3] = 255;
   }
-  ctx.restore();
 }
 
-function drawWeatherOverlay(W, H, weather, x0, y0, boxW) {
-  if (!weather || weather.temp === undefined || weather.temp === null) return;
-  const barH = Math.round(boxW * 0.24);
-  ctx.save();
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
-  ctx.fillRect(x0, y0, boxW, barH);
+function measureBitmapText(text) {
+  let w = 0;
+  for (const ch of text) {
+    const g = FONT_5X7[ch] || FONT_5X7[ch.toUpperCase()] || FONT_5X7[' '];
+    w += g[0].length + 1;
+  }
+  return Math.max(0, w - 1);
+}
 
-  const iconMap = {
-    sun: '☀', cloud: '☁', rain: '🌧', storm: '⛈', snow: '❄', fog: '🌫', moon: '🌙'
-  };
-  const icon = iconMap[weather.icon] || '☁';
-  const label = `${icon} ${Math.round(weather.temp)}°`;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = `700 ${Math.round(barH * 0.62)}px "Segoe UI", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(label, x0 + boxW / 2, y0 + barH / 2 + 1);
-  ctx.restore();
+function drawBitmapText(buf, text, startX, startY, r, g, b, clipMinX = 0, clipMaxX = COLS - 1) {
+  let cursorX = Math.round(startX);
+  for (const ch of text) {
+    const glyph = FONT_5X7[ch] || FONT_5X7[ch.toUpperCase()] || FONT_5X7[' '];
+    const gw = glyph[0].length;
+    if (cursorX + gw >= clipMinX && cursorX <= clipMaxX) {
+      for (let row = 0; row < glyph.length; row++) {
+        const line = glyph[row];
+        for (let col = 0; col < gw; col++) {
+          if (line[col] === '1') {
+            const px = cursorX + col;
+            if (px >= clipMinX && px <= clipMaxX) {
+              setPixel(buf, px, startY + row, r, g, b, 1);
+            }
+          }
+        }
+      }
+    }
+    cursorX += gw + 1;
+  }
 }
 
 function render(now) {
@@ -209,165 +302,195 @@ function render(now) {
 
   const W = canvas.width;
   const H = canvas.height;
-  ctx.fillStyle = '#050608';
-  ctx.fillRect(0, 0, W, H);
+  const fb = new Uint8ClampedArray(COLS * ROWS * 4);
+  for (let i = 3; i < fb.length; i += 4) fb[i] = 255;
 
-  if (!state) {
-    ctx.fillStyle = '#64748b';
-    ctx.font = `600 ${Math.round(W * 0.04)}px sans-serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText('Verbinde mit Govee Pixel Hub...', W / 2, H / 2);
-    requestAnimationFrame(render);
-    return;
-  }
-
-  const cfg = state.config || {};
-  const audio = state.audio || {};
+  const cfg = (state && state.config) || {};
+  const audio = (state && state.audio) || {};
   const targetBands = audio.bands || [];
   for (let i = 0; i < 16; i++) {
     const t = targetBands[i] || 0;
     const rate = t > smoothBands[i] ? 18 : 7.5;
     smoothBands[i] += (t - smoothBands[i]) * Math.min(1, dt * rate);
   }
-  const targetBass = audio.bass || 0;
-  const targetLevel = audio.level || 0;
-  smoothBass += (targetBass - smoothBass) * Math.min(1, dt * 12);
-  smoothLevel += (targetLevel - smoothLevel) * Math.min(1, dt * 10);
+  smoothBass += ((audio.bass || 0) - smoothBass) * Math.min(1, dt * 12);
+  smoothLevel += ((audio.level || 0) - smoothLevel) * Math.min(1, dt * 10);
 
-  if (state.active_plugin === 'spotify') {
+  if (state && state.active_plugin === 'spotify') {
     const sp = state.spotify || {};
     const [ar, ag, ab] = accentColor;
     const [sr, sg, sb] = secondaryColor;
 
-    // 1. Audio-reactive + sinusoidal breathing ambient aura
+    // 1. Full-width pixel-accurate ambient aura (breathing with bass + gentle sine)
     const sineBreath = 0.55 + 0.45 * Math.sin(now * 0.0014);
-    const audioBoost = cfg.monitor2_audio_breath ? smoothBass * 0.85 + smoothLevel * 0.25 : 0;
+    const audioBoost = cfg.monitor2_audio_breath ? smoothBass * 0.9 + smoothLevel * 0.25 : 0;
     const auraStrength = Math.min(1.0, 0.35 + sineBreath * 0.25 + audioBoost * 0.65);
 
-    const grad = ctx.createRadialGradient(W * 0.5, H * 0.38, W * 0.08, W * 0.5, H * 0.45, W * 0.72);
-    grad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, ${(0.72 * auraStrength).toFixed(3)})`);
-    grad.addColorStop(0.55, `rgba(${sr}, ${sg}, ${sb}, ${(0.42 * auraStrength).toFixed(3)})`);
-    grad.addColorStop(1, `rgba(${Math.round(ar*0.25)}, ${Math.round(ag*0.25)}, ${Math.round(ab*0.25)}, 0.16)`);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, W, H);
+    const coverX0 = Math.floor((COLS - 20) / 2);
+    const coverY0 = 1;
 
-    // 2. Live 16-band Equalizer behind/below cover
-    if (cfg.monitor2_live_eq) {
-      const eqTop = Math.round(H * 0.52);
-      const eqBottom = Math.round(H * 0.70);
-      const eqHeight = eqBottom - eqTop;
-      const barCount = 16;
-      const eqWidth = W * 0.88;
-      const startX = (W - eqWidth) / 2;
-      const slotW = eqWidth / barCount;
-      const barW = slotW * 0.62;
-
-      for (let i = 0; i < barCount; i++) {
-        const val = Math.max(0.05, smoothBands[i]);
-        const h = Math.round(val * eqHeight);
-        const x = startX + i * slotW + (slotW - barW) / 2;
-        const y = eqBottom - h;
-        const barGrad = ctx.createLinearGradient(x, eqBottom, x, y);
-        barGrad.addColorStop(0, `rgba(${ar}, ${ag}, ${ab}, 0.85)`);
-        barGrad.addColorStop(1, `rgba(255, 255, 255, 0.92)`);
-        ctx.fillStyle = barGrad;
-        ctx.beginPath();
-        ctx.roundRect(x, y, barW, h, Math.max(2, barW * 0.3));
-        ctx.fill();
+    for (let y = 0; y < 22; y++) {
+      for (let x = 0; x < COLS; x++) {
+        const dx = (x - COLS * 0.5) / (COLS * 0.55);
+        const dy = (y - 10) / 14;
+        const dist = Math.min(1, Math.sqrt(dx * dx + dy * dy));
+        const falloff = Math.max(0.16, 1 - dist * 0.72) * auraStrength;
+        const mix = dist;
+        const r = Math.round((ar * (1 - mix) + sr * mix) * falloff * 0.78);
+        const g = Math.round((ag * (1 - mix) + sg * mix) * falloff * 0.78);
+        const b = Math.round((ab * (1 - mix) + sb * mix) * falloff * 0.78);
+        setPixel(fb, x, y, r, g, b, 1);
       }
     }
 
-    // 3. Square Album Cover (matching Hub proportions, subtle bass scale)
-    const baseCover = Math.round(W * 0.58);
-    const pulseScale = cfg.monitor2_audio_breath ? (1 + smoothBass * 0.025) : 1;
-    const coverSize = Math.round(baseCover * pulseScale);
-    const cx = Math.round((W - coverSize) / 2);
-    const cy = Math.round(H * 0.05);
+    // 2. Full-width pixel-accurate Live Equalizer (symmetric on left & right wings of the 20x20 cover)
+    if (cfg.monitor2_live_eq) {
+      const leftWidth = coverX0;
+      const rightStart = coverX0 + 20;
+      const rightWidth = COLS - rightStart;
 
-    ctx.save();
-    ctx.shadowColor = `rgba(${ar}, ${ag}, ${ab}, ${(0.55 + smoothBass * 0.4).toFixed(2)})`;
-    ctx.shadowBlur = Math.round(W * 0.06);
-    if (coverReady) {
-      ctx.drawImage(coverImg, cx, cy, coverSize, coverSize);
-    } else {
-      ctx.fillStyle = '#141824';
-      ctx.fillRect(cx, cy, coverSize, coverSize);
+      for (let x = 0; x < COLS; x++) {
+        if (x >= coverX0 && x < coverX0 + 20) continue; // Keep 20x20 cover crisp!
+        let bandIdx = 0;
+        if (x < leftWidth) {
+          // Low bass near center -> highs at outer left edge
+          const norm = 1 - x / Math.max(1, leftWidth - 1);
+          bandIdx = Math.min(15, Math.floor(norm * 15));
+        } else {
+          const norm = (x - rightStart) / Math.max(1, rightWidth - 1);
+          bandIdx = Math.min(15, Math.floor(norm * 15));
+        }
+        const level = Math.max(0.05, smoothBands[bandIdx] || 0);
+        const barH = Math.min(20, Math.max(1, Math.round(level * 20)));
+        for (let h = 0; h < barH; h++) {
+          const y = 21 - h;
+          const tip = h / Math.max(1, barH - 1);
+          const br = Math.round(ar * (1 - tip * 0.65) + 255 * (tip * 0.65));
+          const bg = Math.round(ag * (1 - tip * 0.65) + 255 * (tip * 0.65));
+          const bb = Math.round(ab * (1 - tip * 0.65) + 255 * (tip * 0.65));
+          setPixel(fb, x, y, br, bg, bb, 0.92);
+        }
+      }
     }
-    ctx.restore();
 
-    // 4. Translucent Weather Bar at top of cover
-    if (cfg.spotify_show_weather && state.weather) {
-      drawWeatherOverlay(W, H, state.weather, cx, cy, coverSize);
+    // 3. True 20x20 pixel-art album cover centered at (coverX0, 1)
+    if (coverReady && coverPixels) {
+      for (let py = 0; py < 20; py++) {
+        for (let px = 0; px < 20; px++) {
+          const idx = (py * 20 + px) * 4;
+          setPixel(fb, coverX0 + px, coverY0 + py, coverPixels[idx], coverPixels[idx+1], coverPixels[idx+2], 1);
+        }
+      }
     }
 
-    // 5. Full-width Divider Line + White Dot
-    const divY = Math.round(H * 0.725);
-    ctx.fillStyle = `rgba(${ar}, ${ag}, ${ab}, 0.78)`;
-    ctx.fillRect(0, divY, W, Math.max(2, Math.round(H * 0.008)));
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(W / 2, divY + Math.round(H * 0.004), Math.max(4, Math.round(W * 0.012)), 0, Math.PI * 2);
-    ctx.fill();
+    // 4. Translucent Weather Bar on top of cover (7px high: y=1..7, x=coverX0..coverX0+19)
+    if (cfg.spotify_show_weather && state.weather && state.weather.temp !== undefined) {
+      for (let y = 1; y <= 7; y++) {
+        for (let x = coverX0; x < coverX0 + 20; x++) {
+          setPixel(fb, x, y, 0, 0, 0, 0.65);
+        }
+      }
+      const tempText = `${Math.round(state.weather.temp)}°`;
+      const tw = measureBitmapText(tempText);
+      drawBitmapText(fb, tempText, coverX0 + Math.floor((20 - tw) / 2), 1, 255, 255, 255, coverX0, coverX0 + 19);
+    }
 
-    // 6. Smooth 60 FPS Marquee Text
-    const textAreaY = Math.round(H * 0.75);
-    const textAreaH = Math.round(H * 0.19);
-    const label = `${(sp.artist || '').toUpperCase()}   •   ${(sp.title || 'Spotify').toUpperCase()}`;
+    // 5. Full-width divider line (y=22) + white center dot
+    const divR = Math.min(255, Math.round(ar * 0.9));
+    const divG = Math.min(255, Math.round(ag * 0.9));
+    const divB = Math.min(255, Math.round(ab * 0.9));
+    for (let x = 0; x < COLS; x++) {
+      setPixel(fb, x, 22, divR, divG, divB, 1);
+    }
+    const midX = Math.floor(COLS / 2);
+    setPixel(fb, midX, 22, 255, 255, 255, 1);
+    if (COLS % 2 === 0) setPixel(fb, midX - 1, 22, 255, 255, 255, 1);
+
+    // 6. Full-width 60 FPS pixel-bitmap marquee (y=24..30)
+    const label = `${(sp.artist || '').toUpperCase()}  •  ${(sp.title || 'SPOTIFY').toUpperCase()}`;
     if (label !== lastMarqueeKey) {
       lastMarqueeKey = label;
-      marqueeX = W * 0.15;
+      marqueeOffset = 6;
     }
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(0, textAreaY, W, textAreaH);
-    ctx.clip();
-
-    const fontSize = Math.round(H * 0.095);
-    ctx.font = `800 ${fontSize}px "Segoe UI", system-ui, sans-serif`;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    const textW = ctx.measureText(label).width;
-    const gap = W * 0.25;
-    const speedPx = W * 0.14; // calm readable speed at 60 FPS
-
-    if (textW <= W * 0.88) {
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, W / 2, textAreaY + textAreaH / 2);
+    const textW = measureBitmapText(label);
+    const gap = 14;
+    if (textW <= COLS - 2) {
+      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 24, 255, 255, 255);
     } else {
-      marqueeX -= speedPx * dt;
-      if (marqueeX < -(textW + gap)) {
-        marqueeX += (textW + gap);
+      marqueeOffset -= 11 * dt; // 11 LEDs/sec smooth 60 FPS pixel scroll
+      if (marqueeOffset < -(textW + gap)) {
+        marqueeOffset += (textW + gap);
       }
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(label, marqueeX, textAreaY + textAreaH / 2);
-      ctx.fillText(label, marqueeX + textW + gap, textAreaY + textAreaH / 2);
+      drawBitmapText(fb, label, marqueeOffset, 24, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset + textW + gap, 24, 255, 255, 255);
     }
-    ctx.restore();
 
-    // 7. Smooth Progress Bar at bottom
+    // 7. Full-width 1px progress bar at y=31
     const dur = sp.duration_seconds || 0;
     const prog = sp.progress_seconds || 0;
     if (dur > 0) {
-      const pct = Math.max(0, Math.min(1, prog / dur));
-      const barY = H - Math.round(H * 0.02);
-      ctx.fillStyle = 'rgba(255,255,255,0.14)';
-      ctx.fillRect(W * 0.08, barY, W * 0.84, Math.max(3, Math.round(H * 0.01)));
-      ctx.fillStyle = `rgb(${ar}, ${ag}, ${ab})`;
-      ctx.fillRect(W * 0.08, barY, W * 0.84 * pct, Math.max(3, Math.round(H * 0.01)));
+      const fillCols = Math.round(Math.max(0, Math.min(1, prog / dur)) * COLS);
+      for (let x = 0; x < COLS; x++) {
+        if (x < fillCols) {
+          setPixel(fb, x, 31, ar, ag, ab, 1);
+        } else {
+          setPixel(fb, x, 31, 24, 28, 38, 1);
+        }
+      }
     }
-  } else {
-    // Non-Spotify plugins: mirror crisp Hub frame + subtle audio glow if active
-    if (liveFrameImg.complete && liveFrameImg.naturalWidth > 0) {
-      ctx.save();
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(liveFrameImg, 0, 0, W, H);
-      ctx.restore();
+  } else if (liveFrameReady) {
+    // Center 32x32 Hub frame with matching edge aura on widescreen wings
+    const data32 = frame32Ctx.getImageData(0, 0, 32, 32).data;
+    const x0 = Math.floor((COLS - 32) / 2);
+    for (let y = 0; y < 32; y++) {
+      const leftIdx = (y * 32) * 4;
+      const rightIdx = (y * 32 + 31) * 4;
+      for (let x = 0; x < COLS; x++) {
+        if (x >= x0 && x < x0 + 32) {
+          const i = (y * 32 + (x - x0)) * 4;
+          setPixel(fb, x, y, data32[i], data32[i+1], data32[i+2], 1);
+        } else if (x < x0) {
+          const fade = Math.max(0.08, 0.35 * (x / Math.max(1, x0)));
+          setPixel(fb, x, y, Math.round(data32[leftIdx]*fade), Math.round(data32[leftIdx+1]*fade), Math.round(data32[leftIdx+2]*fade), 1);
+        } else {
+          const dist = (x - (x0 + 32)) / Math.max(1, COLS - (x0 + 32));
+          const fade = Math.max(0.08, 0.35 * (1 - dist));
+          setPixel(fb, x, y, Math.round(data32[rightIdx]*fade), Math.round(data32[rightIdx+1]*fade), Math.round(data32[rightIdx+2]*fade), 1);
+        }
+      }
     }
   }
 
-  if (cfg.monitor2_led_matrix) {
-    drawLedGridOverlay(W, H);
+  // Render the exact COLS x 32 pixel matrix onto the full-screen canvas with 1:1 square LEDs!
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, W, H);
+
+  const cellSize = Math.min(W / COLS, H / ROWS);
+  const gridW = cellSize * COLS;
+  const gridH = cellSize * ROWS;
+  const offsetX = (W - gridW) / 2;
+  const offsetY = (H - gridH) / 2;
+  const useLedDots = cfg.monitor2_led_matrix !== false;
+  const pad = useLedDots ? Math.max(1, cellSize * 0.12) : 0;
+  const ledSize = cellSize - pad * 2;
+  const radius = useLedDots ? Math.max(1, ledSize * 0.18) : 0;
+
+  for (let y = 0; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      const idx = (y * COLS + x) * 4;
+      const r = fb[idx], g = fb[idx+1], b = fb[idx+2];
+      if (r === 0 && g === 0 && b === 0) continue;
+      ctx.fillStyle = `rgb(${r},${g},${b})`;
+      const px = offsetX + x * cellSize + pad;
+      const py = offsetY + y * cellSize + pad;
+      if (radius > 0) {
+        ctx.beginPath();
+        ctx.roundRect(px, py, ledSize, ledSize, radius);
+        ctx.fill();
+      } else {
+        ctx.fillRect(px, py, cellSize + 0.5, cellSize + 0.5);
+      }
+    }
   }
 
   requestAnimationFrame(render);
