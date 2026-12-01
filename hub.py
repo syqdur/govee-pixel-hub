@@ -407,14 +407,25 @@ class PixelHub:
 
                         if self.config.get("monitor2_enabled", False) and active.name == "spotify":
                             comp_mode = self.config.get("monitor2_govee_mode", "clock")
+                            import scenes
+                            track_key = getattr(self.spotify, "_cached_track_key", None)
+                            thumb = getattr(self.spotify, "_cached_thumbnail", None)
                             if comp_mode == "clock":
                                 render_plugin = self.clock
                                 render_label = "clock"
-                                key = ("companion_clock", self.clock.get_state_key())
+                                key = ("companion_clock", track_key, self.clock.get_state_key())
+                                cover_hex = scenes.extract_cover_hex(thumb)
+                                def _render_cover_clock(c_hex=cover_hex):
+                                    unread = self.discord.unread_count if self.discord else 0
+                                    opts = {**self.clock._effective_options(), "clock_theme": "custom", "clock_color": c_hex}
+                                    weather_data = (
+                                        self.weather.weather_data
+                                        if (self.weather and self.weather.weather_data and opts.get("weather_enabled", True))
+                                        else None
+                                    )
+                                    return scenes.idle_scene(unread=unread, weather_data=weather_data, options=opts), 2.0
+                                custom_render = _render_cover_clock
                             elif comp_mode == "ambient":
-                                import scenes
-                                track_key = getattr(self.spotify, "_cached_track_key", None)
-                                thumb = getattr(self.spotify, "_cached_thumbnail", None)
                                 render_label = "ambient"
                                 key = ("companion_ambient", track_key)
                                 custom_render = lambda t=thumb: (scenes.ambient_companion_scene(t), 4200)

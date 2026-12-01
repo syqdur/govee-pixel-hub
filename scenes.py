@@ -1286,21 +1286,38 @@ def wow_scene(stats):
     return _encode(frames, durations)
 
 
-def ambient_companion_scene(thumbnail_bytes=None):
-    """Pure 32x32 breathing ambient glow in the current album cover's colors (Monitor-2 companion)."""
-    base_rgb = (60, 140, 220)
+def extract_cover_rgb(thumbnail_bytes=None):
+    """Extracts the same vibrant cover accent RGB used by Monitor 2."""
     if thumbnail_bytes:
         try:
             with Image.open(io.BytesIO(thumbnail_bytes)) as img:
-                small = img.convert("RGB").resize((8, 8), Image.Resampling.BILINEAR)
-                pixels = list(small.getdata())
-                # Pick brightest saturated pixel or average
-                best = max(pixels, key=lambda c: (max(c) - min(c)) * 2 + sum(c) * 0.2)
-                base_rgb = _normalize_glow_color(best)
+                small = img.convert("RGB").resize((16, 16), Image.Resampling.BILINEAR)
+                r1 = g1 = b1 = c1 = 0
+                r2 = g2 = b2 = c2 = 0
+                for r, g, b in small.getdata():
+                    mx, mn = max(r, g, b), min(r, g, b)
+                    sat = (mx - mn) / mx if mx > 0 else 0.0
+                    if mx > 38 and sat > 0.22:
+                        r1 += r; g1 += g; b1 += b; c1 += 1
+                    elif mx > 25:
+                        r2 += r; g2 += g; b2 += b; c2 += 1
+                if c1 > 0:
+                    return _normalize_glow_color((r1 // c1, g1 // c1, b1 // c1))
+                if c2 > 0:
+                    return _normalize_glow_color((r2 // c2, g2 // c2, b2 // c2))
         except Exception:
             pass
+    return (90, 170, 255)
 
-    cr, cg, cb = base_rgb
+
+def extract_cover_hex(thumbnail_bytes=None):
+    r, g, b = extract_cover_rgb(thumbnail_bytes)
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
+def ambient_companion_scene(thumbnail_bytes=None):
+    """Pure 32x32 breathing ambient glow in the current album cover's colors (Monitor-2 companion)."""
+    cr, cg, cb = extract_cover_rgb(thumbnail_bytes)
     frames, durations = [], []
     n_frames = 12
     for i in range(n_frames):
