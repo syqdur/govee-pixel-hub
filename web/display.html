@@ -508,20 +508,31 @@ function render(now) {
       }
     }
 
-    // 1b. Optional translucent Spotify watermark circle behind cover
+    // 1b. Optional ultra-subtle Spotify watermark (circle + 3 curved arcs) gently blended behind cover
     if (cfg.monitor2_spotify_bg_logo !== false) {
       const wmCx = COLS / 2;
       const wmCy = coverY0 + COVER_SIZE / 2;
-      const wmR = 23;
-      const wmAlpha = 0.22 + smoothBass * 0.16;
+      const wmR = 21;
+      const wmAlpha = 0.07 + smoothBass * 0.06;
       for (let y = Math.max(0, Math.floor(wmCy - wmR)); y < Math.min(46, Math.ceil(wmCy + wmR)); y++) {
         for (let x = Math.max(0, Math.floor(wmCx - wmR)); x < Math.min(COLS, Math.ceil(wmCx + wmR)); x++) {
           const dx = x - wmCx;
           const dy = y - wmCy;
           const d = Math.hypot(dx, dy);
           if (d <= wmR) {
-            const ringGlow = d > wmR - 2.5 ? 1.15 : 0.78;
-            setPixel(fb, x, y, 29, 185, 84, Math.min(0.45, wmAlpha * ringGlow));
+            // Carve out 3 subtle tilted Spotify sound arcs
+            const arcD1 = Math.hypot(dx + 2, dy - 18);
+            const arcD2 = Math.hypot(dx + 2, dy - 22);
+            const arcD3 = Math.hypot(dx + 2, dy - 26);
+            const inArc = (
+              (Math.abs(arcD1 - 24) < 1.2 && Math.abs(dx) < 12) ||
+              (Math.abs(arcD2 - 22) < 1.1 && Math.abs(dx) < 10) ||
+              (Math.abs(arcD3 - 20) < 1.0 && Math.abs(dx) < 8)
+            );
+            if (!inArc) {
+              const edgeSoft = Math.min(1, (wmR - d) / 3.0);
+              setPixel(fb, x, y, 29, 185, 84, wmAlpha * edgeSoft);
+            }
           }
         }
       }
