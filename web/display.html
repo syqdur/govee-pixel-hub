@@ -297,6 +297,44 @@ function drawBitmapText(buf, text, startX, startY, r, g, b, clipMinX = 0, clipMa
   }
 }
 
+function drawWeatherCorner(buf, weather, now) {
+  if (!weather || weather.temp === undefined || weather.temp === null) return;
+  const iconType = weather.icon || 'cloud';
+  const x0 = 2;
+  const y0 = 2;
+
+  // Compact 7x5 pixel-art weather icon
+  const sun = ['0010100','0111110','1111111','0111110','0010100'];
+  const cloud = ['0011100','0111110','1111111','1111111','0000000'];
+  const moon = ['0011100','0110000','0110000','0110000','0011100'];
+
+  let grid = cloud;
+  let cr = 225, cg = 235, cb = 250;
+  if (iconType === 'sun') { grid = sun; cr = 255; cg = 215; cb = 70; }
+  else if (iconType === 'moon') { grid = moon; cr = 245; cg = 228; cb = 145; }
+
+  for (let r = 0; r < grid.length; r++) {
+    for (let c = 0; c < grid[r].length; c++) {
+      if (grid[r][c] === '1') {
+        setPixel(buf, x0 + c, y0 + r + 1, cr, cg, cb, 0.95);
+      }
+    }
+  }
+  // Animated raindrop / snowflake pixel under cloud
+  if (iconType === 'rain' || iconType === 'storm') {
+    const dropStep = Math.floor(now / 260) % 2;
+    setPixel(buf, x0 + 2, y0 + 5 + dropStep, 90, 175, 255, 0.95);
+    setPixel(buf, x0 + 4, y0 + 6 - dropStep, 90, 175, 255, 0.95);
+  } else if (iconType === 'snow') {
+    const snowStep = Math.floor(now / 360) % 2;
+    setPixel(buf, x0 + 2 + snowStep, y0 + 5, 200, 240, 255, 0.95);
+    setPixel(buf, x0 + 5 - snowStep, y0 + 6, 200, 240, 255, 0.95);
+  }
+
+  const tempText = `${Math.round(weather.temp)}°`;
+  drawBitmapText(buf, tempText, x0 + 9, y0, 245, 248, 255);
+}
+
 function render(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
@@ -381,28 +419,53 @@ function render(now) {
       }
     }
 
-    // 3. True 36x36 pixel-art album cover centered at (coverX0, 5) with soft 2px edge feathering
+    // 3. True 36x36 pixel-art album cover centered at (coverX0, 5) with soft 2px edge feathering + subtle micro-animations
     if (coverReady && coverPixels) {
+      // Gentle diagonal sheen sweep every ~5.5s
+      const sheenCycle = (now * 0.00045) % 3.2;
+      const sheenPos = sheenCycle * COVER_SIZE - 10;
+
       for (let py = 0; py < COVER_SIZE; py++) {
         for (let px = 0; px < COVER_SIZE; px++) {
           const idx = (py * COVER_SIZE + px) * 4;
           const edgeDist = Math.min(px, py, COVER_SIZE - 1 - px, COVER_SIZE - 1 - py);
           const alpha = edgeDist === 0 ? 0.48 : (edgeDist === 1 ? 0.82 : 1.0);
-          setPixel(fb, coverX0 + px, coverY0 + py, coverPixels[idx], coverPixels[idx+1], coverPixels[idx+2], alpha);
+
+          let r = coverPixels[idx];
+          let g = coverPixels[idx + 1];
+          let b = coverPixels[idx + 2];
+
+          // Subtle diagonal highlight sheen
+          const diag = px + py * 0.7;
+          const dSheen = Math.abs(diag - sheenPos);
+          if (dSheen < 2.2 && edgeDist >= 2) {
+            const boost = (1 - dSheen / 2.2) * (0.14 + smoothBass * 0.10);
+            r = Math.min(255, Math.round(r + (255 - r) * boost));
+            g = Math.min(255, Math.round(g + (255 - g) * boost));
+            b = Math.min(255, Math.round(b + (255 - b) * boost));
+          }
+
+          setPixel(fb, coverX0 + px, coverY0 + py, r, g, b, alpha);
+        }
+      }
+
+      // Subtle floating beat-synced pixel sparkles inside the cover
+      const sparkleCount = 6;
+      for (let s = 0; s < sparkleCount; s++) {
+        const speed = 0.00055 + (s % 3) * 0.00018;
+        const life = (now * speed + s * 0.37) % 1;
+        const sx = Math.floor(((s * 7 + 4) % (COVER_SIZE - 6)) + 3 + Math.sin(now * 0.002 + s) * 1.2);
+        const sy = Math.floor((COVER_SIZE - 4) - life * (COVER_SIZE - 8));
+        const twinkle = Math.sin(life * Math.PI) * (0.28 + smoothBass * 0.55);
+        if (twinkle > 0.08) {
+          setPixel(fb, coverX0 + sx, coverY0 + sy, 255, 255, 255, Math.min(0.75, twinkle));
         }
       }
     }
 
-    // 4. Translucent Weather Bar on top of cover (9px high: y=5..13)
-    if (cfg.spotify_show_weather && state.weather && state.weather.temp !== undefined) {
-      for (let y = coverY0; y < coverY0 + 9; y++) {
-        for (let x = coverX0; x < coverX0 + COVER_SIZE; x++) {
-          setPixel(fb, x, y, 0, 0, 0, 0.62);
-        }
-      }
-      const tempText = `${Math.round(state.weather.temp)}°`;
-      const tw = measureBitmapText(tempText);
-      drawBitmapText(fb, tempText, coverX0 + Math.floor((COVER_SIZE - tw) / 2), coverY0 + 1, 255, 255, 255, coverX0, coverX0 + COVER_SIZE - 1);
+    // 4. Compact Pixel-Art Weather (Icon + Temp) in top-left corner so cover stays 100% unobstructed
+    if (cfg.spotify_show_weather && state.weather) {
+      drawWeatherCorner(fb, state.weather, now);
     }
 
     // 5. Full-width divider line (y=48) + white center dot
