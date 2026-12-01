@@ -605,6 +605,13 @@
             <span class="slider"></span>
           </label>
         </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>Uhrzeit oben rechts anzeigen:</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2ShowClockToggle" checked onchange="toggleConfig('monitor2_show_clock', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
         <div class="stat-row" style="margin-top: 8px; align-items: center; gap: 10px;">
           <span>Lauftext-Tempo (<span id="m2MarqueeVal">18</span> px/s):</span>
           <input type="range" id="monitor2MarqueeSpeed" min="4" max="40" step="1" value="18" style="width: 120px;" oninput="document.getElementById('m2MarqueeVal').textContent=this.value" onchange="toggleConfig('monitor2_marquee_speed', Number(this.value))">
@@ -938,6 +945,9 @@
           }
           if (document.getElementById('monitor2LedMatrixToggle')) {
             document.getElementById('monitor2LedMatrixToggle').checked = data.config.monitor2_led_matrix !== false;
+          }
+          if (document.getElementById('monitor2ShowClockToggle')) {
+            document.getElementById('monitor2ShowClockToggle').checked = data.config.monitor2_show_clock !== false;
           }
           if (document.getElementById('monitor2MarqueeSpeed')) {
             const v = data.config.monitor2_marquee_speed ?? 18;

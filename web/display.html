@@ -335,6 +335,18 @@ function drawWeatherCorner(buf, weather, now) {
   drawBitmapText(buf, tempText, x0 + 9, y0, 245, 248, 255);
 }
 
+function drawClockCorner(buf, now) {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const colon = (Math.floor(now / 500) % 2 === 0) ? ':' : ' ';
+  const timeText = `${hh}${colon}${mm}`;
+  const fullW = measureBitmapText(`${hh}:${mm}`);
+  const x0 = COLS - fullW - 2;
+  const y0 = 2;
+  drawBitmapText(buf, timeText, x0, y0, 245, 248, 255);
+}
+
 function render(now) {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
@@ -472,9 +484,12 @@ function render(now) {
       }
     }
 
-    // 4. Compact Pixel-Art Weather (Icon + Temp) in top-left corner so cover stays 100% unobstructed
+    // 4. Compact Pixel-Art Weather (Icon + Temp) in top-left corner + optional Clock top-right
     if (cfg.spotify_show_weather && state.weather) {
       drawWeatherCorner(fb, state.weather, now);
+    }
+    if (cfg.monitor2_show_clock !== false) {
+      drawClockCorner(fb, now);
     }
 
     // 5. Full-width divider line (y=48) + white center dot
