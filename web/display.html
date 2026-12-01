@@ -346,14 +346,19 @@ function render(now) {
 
   const cfg = (state && state.config) || {};
   const audio = (state && state.audio) || {};
+  const eqSpeed = Math.max(0.2, Number(cfg.monitor2_eq_speed ?? 1.0));
+  const breathSpeed = Math.max(0.2, Number(cfg.monitor2_breath_speed ?? 1.0));
+  const coverAnimSpeed = Math.max(0.0, Number(cfg.monitor2_cover_anim_speed ?? 1.0));
+  const marqueeSpeed = Math.max(2, Number(cfg.monitor2_marquee_speed ?? 18));
+
   const targetBands = audio.bands || [];
   for (let i = 0; i < 16; i++) {
     const t = targetBands[i] || 0;
-    const rate = t > smoothBands[i] ? 18 : 7.5;
+    const rate = (t > smoothBands[i] ? 18 : 7.5) * eqSpeed;
     smoothBands[i] += (t - smoothBands[i]) * Math.min(1, dt * rate);
   }
-  smoothBass += ((audio.bass || 0) - smoothBass) * Math.min(1, dt * 12);
-  smoothLevel += ((audio.level || 0) - smoothLevel) * Math.min(1, dt * 10);
+  smoothBass += ((audio.bass || 0) - smoothBass) * Math.min(1, dt * 12 * eqSpeed);
+  smoothLevel += ((audio.level || 0) - smoothLevel) * Math.min(1, dt * 10 * eqSpeed);
 
   if (state && state.active_plugin === 'spotify') {
     const sp = state.spotify || {};
@@ -361,7 +366,7 @@ function render(now) {
     const [sr, sg, sb] = secondaryColor;
 
     // 1. Edge-matched full-width ambient aura (extends cover edge colors outward + breathes with bass)
-    const sineBreath = 0.55 + 0.45 * Math.sin(now * 0.0014);
+    const sineBreath = 0.55 + 0.45 * Math.sin(now * 0.0014 * breathSpeed);
     const audioBoost = cfg.monitor2_audio_breath ? smoothBass * 0.9 + smoothLevel * 0.25 : 0;
     const auraStrength = Math.min(1.0, 0.40 + sineBreath * 0.22 + audioBoost * 0.62);
 
@@ -421,8 +426,8 @@ function render(now) {
 
     // 3. True 36x36 pixel-art album cover centered at (coverX0, 5) with soft 2px edge feathering + subtle micro-animations
     if (coverReady && coverPixels) {
-      // Gentle diagonal sheen sweep every ~5.5s
-      const sheenCycle = (now * 0.00045) % 3.2;
+      // Gentle diagonal sheen sweep
+      const sheenCycle = (now * 0.00045 * Math.max(0.1, coverAnimSpeed)) % 3.2;
       const sheenPos = sheenCycle * COVER_SIZE - 10;
 
       for (let py = 0; py < COVER_SIZE; py++) {
@@ -436,13 +441,15 @@ function render(now) {
           let b = coverPixels[idx + 2];
 
           // Subtle diagonal highlight sheen
-          const diag = px + py * 0.7;
-          const dSheen = Math.abs(diag - sheenPos);
-          if (dSheen < 2.2 && edgeDist >= 2) {
-            const boost = (1 - dSheen / 2.2) * (0.14 + smoothBass * 0.10);
-            r = Math.min(255, Math.round(r + (255 - r) * boost));
-            g = Math.min(255, Math.round(g + (255 - g) * boost));
-            b = Math.min(255, Math.round(b + (255 - b) * boost));
+          if (coverAnimSpeed > 0) {
+            const diag = px + py * 0.7;
+            const dSheen = Math.abs(diag - sheenPos);
+            if (dSheen < 2.2 && edgeDist >= 2) {
+              const boost = (1 - dSheen / 2.2) * (0.14 + smoothBass * 0.10);
+              r = Math.min(255, Math.round(r + (255 - r) * boost));
+              g = Math.min(255, Math.round(g + (255 - g) * boost));
+              b = Math.min(255, Math.round(b + (255 - b) * boost));
+            }
           }
 
           setPixel(fb, coverX0 + px, coverY0 + py, r, g, b, alpha);
@@ -450,15 +457,17 @@ function render(now) {
       }
 
       // Subtle floating beat-synced pixel sparkles inside the cover
-      const sparkleCount = 6;
-      for (let s = 0; s < sparkleCount; s++) {
-        const speed = 0.00055 + (s % 3) * 0.00018;
-        const life = (now * speed + s * 0.37) % 1;
-        const sx = Math.floor(((s * 7 + 4) % (COVER_SIZE - 6)) + 3 + Math.sin(now * 0.002 + s) * 1.2);
-        const sy = Math.floor((COVER_SIZE - 4) - life * (COVER_SIZE - 8));
-        const twinkle = Math.sin(life * Math.PI) * (0.28 + smoothBass * 0.55);
-        if (twinkle > 0.08) {
-          setPixel(fb, coverX0 + sx, coverY0 + sy, 255, 255, 255, Math.min(0.75, twinkle));
+      if (coverAnimSpeed > 0) {
+        const sparkleCount = 6;
+        for (let s = 0; s < sparkleCount; s++) {
+          const speed = (0.00055 + (s % 3) * 0.00018) * coverAnimSpeed;
+          const life = (now * speed + s * 0.37) % 1;
+          const sx = Math.floor(((s * 7 + 4) % (COVER_SIZE - 6)) + 3 + Math.sin(now * 0.002 * coverAnimSpeed + s) * 1.2);
+          const sy = Math.floor((COVER_SIZE - 4) - life * (COVER_SIZE - 8));
+          const twinkle = Math.sin(life * Math.PI) * (0.28 + smoothBass * 0.55);
+          if (twinkle > 0.08) {
+            setPixel(fb, coverX0 + sx, coverY0 + sy, 255, 255, 255, Math.min(0.75, twinkle));
+          }
         }
       }
     }
@@ -490,7 +499,7 @@ function render(now) {
     if (textW <= COLS - 6) {
       drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 51, 255, 255, 255);
     } else {
-      marqueeOffset -= 18 * dt; // 18 LEDs/sec smooth 60 FPS pixel scroll
+      marqueeOffset -= marqueeSpeed * dt; // Configurable 60 FPS pixel scroll
       if (marqueeOffset < -(textW + gap)) {
         marqueeOffset += (textW + gap);
       }

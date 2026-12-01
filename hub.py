@@ -157,6 +157,10 @@ DEFAULT_CONFIG = {
     "monitor2_live_eq": True,
     "monitor2_audio_breath": True,
     "monitor2_led_matrix": True,
+    "monitor2_marquee_speed": 18,
+    "monitor2_eq_speed": 1.0,
+    "monitor2_breath_speed": 1.0,
+    "monitor2_cover_anim_speed": 1.0,
 }
 
 
@@ -271,6 +275,10 @@ class PixelHub:
                 "monitor2_live_eq": bool(self.config.get("monitor2_live_eq", True)),
                 "monitor2_audio_breath": bool(self.config.get("monitor2_audio_breath", True)),
                 "monitor2_led_matrix": bool(self.config.get("monitor2_led_matrix", True)),
+                "monitor2_marquee_speed": float(self.config.get("monitor2_marquee_speed", 18)),
+                "monitor2_eq_speed": float(self.config.get("monitor2_eq_speed", 1.0)),
+                "monitor2_breath_speed": float(self.config.get("monitor2_breath_speed", 1.0)),
+                "monitor2_cover_anim_speed": float(self.config.get("monitor2_cover_anim_speed", 1.0)),
                 "spotify_show_weather": bool(self.config.get("spotify_show_weather", True)),
                 "spotify_ambient_breath": bool(self.config.get("spotify_ambient_breath", True)),
                 "clock_style": self.config.get("clock_style", "digital"),

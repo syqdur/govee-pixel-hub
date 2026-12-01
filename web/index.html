@@ -605,6 +605,22 @@
             <span class="slider"></span>
           </label>
         </div>
+        <div class="stat-row" style="margin-top: 8px; align-items: center; gap: 10px;">
+          <span>Lauftext-Tempo (<span id="m2MarqueeVal">18</span> px/s):</span>
+          <input type="range" id="monitor2MarqueeSpeed" min="4" max="40" step="1" value="18" style="width: 120px;" oninput="document.getElementById('m2MarqueeVal').textContent=this.value" onchange="toggleConfig('monitor2_marquee_speed', Number(this.value))">
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center; gap: 10px;">
+          <span>Equalizer-Tempo (<span id="m2EqVal">1.0</span>×):</span>
+          <input type="range" id="monitor2EqSpeed" min="0.3" max="2.5" step="0.1" value="1.0" style="width: 120px;" oninput="document.getElementById('m2EqVal').textContent=Number(this.value).toFixed(1)" onchange="toggleConfig('monitor2_eq_speed', Number(this.value))">
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center; gap: 10px;">
+          <span>Atem-Tempo (<span id="m2BreathVal">1.0</span>×):</span>
+          <input type="range" id="monitor2BreathSpeed" min="0.3" max="3.0" step="0.1" value="1.0" style="width: 120px;" oninput="document.getElementById('m2BreathVal').textContent=Number(this.value).toFixed(1)" onchange="toggleConfig('monitor2_breath_speed', Number(this.value))">
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center; gap: 10px;">
+          <span>Cover-Animation (<span id="m2CoverAnimVal">1.0</span>×):</span>
+          <input type="range" id="monitor2CoverAnimSpeed" min="0.0" max="3.0" step="0.1" value="1.0" style="width: 120px;" oninput="document.getElementById('m2CoverAnimVal').textContent=Number(this.value).toFixed(1)" onchange="toggleConfig('monitor2_cover_anim_speed', Number(this.value))">
+        </div>
         <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
           <button class="btn" onclick="fetch('/api/monitor2', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'open'})}).then(loadStatus)">Auf 2. Monitor öffnen</button>
           <button class="btn" style="background: rgba(255,255,255,0.08);" onclick="fetch('/api/monitor2', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'close'})}).then(loadStatus)">Schließen</button>
@@ -922,6 +938,26 @@
           }
           if (document.getElementById('monitor2LedMatrixToggle')) {
             document.getElementById('monitor2LedMatrixToggle').checked = data.config.monitor2_led_matrix !== false;
+          }
+          if (document.getElementById('monitor2MarqueeSpeed')) {
+            const v = data.config.monitor2_marquee_speed ?? 18;
+            document.getElementById('monitor2MarqueeSpeed').value = v;
+            document.getElementById('m2MarqueeVal').textContent = v;
+          }
+          if (document.getElementById('monitor2EqSpeed')) {
+            const v = data.config.monitor2_eq_speed ?? 1.0;
+            document.getElementById('monitor2EqSpeed').value = v;
+            document.getElementById('m2EqVal').textContent = Number(v).toFixed(1);
+          }
+          if (document.getElementById('monitor2BreathSpeed')) {
+            const v = data.config.monitor2_breath_speed ?? 1.0;
+            document.getElementById('monitor2BreathSpeed').value = v;
+            document.getElementById('m2BreathVal').textContent = Number(v).toFixed(1);
+          }
+          if (document.getElementById('monitor2CoverAnimSpeed')) {
+            const v = data.config.monitor2_cover_anim_speed ?? 1.0;
+            document.getElementById('monitor2CoverAnimSpeed').value = v;
+            document.getElementById('m2CoverAnimVal').textContent = Number(v).toFixed(1);
           }
           if (document.getElementById('clockEnabled')) {
             document.getElementById('clockEnabled').checked = data.config.idle_clock !== false;
