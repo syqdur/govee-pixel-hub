@@ -65,17 +65,18 @@
 const canvas = document.getElementById('hubCanvas');
 const ctx = canvas.getContext('2d');
 
-const ROWS = 32;
-let COLS = 57;
+const ROWS = 64;
+let COLS = 114;
 
-// Offscreen integer pixel framebuffer (COLS x 32) — every LED is one true pixel!
+// Offscreen integer pixel framebuffer (COLS x 64) — every LED is one true pixel!
 const fbCanvas = document.createElement('canvas');
 const fbCtx = fbCanvas.getContext('2d', { willReadFrequently: true });
 
-// Offscreen 20x20 quantized album cover
+// Offscreen 36x36 quantized album cover
+const COVER_SIZE = 36;
 const cover20Canvas = document.createElement('canvas');
-cover20Canvas.width = 20;
-cover20Canvas.height = 20;
+cover20Canvas.width = COVER_SIZE;
+cover20Canvas.height = COVER_SIZE;
 const cover20Ctx = cover20Canvas.getContext('2d', { willReadFrequently: true });
 
 // Offscreen 32x32 non-Spotify hub frame
@@ -184,9 +185,9 @@ function toggleFullscreen() {
 document.getElementById('stage').addEventListener('dblclick', toggleFullscreen);
 
 function extractCoverPixels(img) {
-  cover20Ctx.clearRect(0, 0, 20, 20);
-  cover20Ctx.drawImage(img, 0, 0, 20, 20);
-  const data = cover20Ctx.getImageData(0, 0, 20, 20).data;
+  cover20Ctx.clearRect(0, 0, COVER_SIZE, COVER_SIZE);
+  cover20Ctx.drawImage(img, 0, 0, COVER_SIZE, COVER_SIZE);
+  const data = cover20Ctx.getImageData(0, 0, COVER_SIZE, COVER_SIZE).data;
   coverPixels = new Uint8ClampedArray(data);
 
   let r1 = 0, g1 = 0, b1 = 0, c1 = 0;
@@ -326,44 +327,41 @@ function render(now) {
     const audioBoost = cfg.monitor2_audio_breath ? smoothBass * 0.9 + smoothLevel * 0.25 : 0;
     const auraStrength = Math.min(1.0, 0.35 + sineBreath * 0.25 + audioBoost * 0.65);
 
-    const coverX0 = Math.floor((COLS - 20) / 2);
-    const coverY0 = 1;
+    const coverX0 = Math.floor((COLS - COVER_SIZE) / 2);
+    const coverY0 = 5;
 
-    for (let y = 0; y < 22; y++) {
+    for (let y = 0; y < 47; y++) {
       for (let x = 0; x < COLS; x++) {
         const dx = (x - COLS * 0.5) / (COLS * 0.55);
-        const dy = (y - 10) / 14;
+        const dy = (y - 23) / 26;
         const dist = Math.min(1, Math.sqrt(dx * dx + dy * dy));
-        const falloff = Math.max(0.16, 1 - dist * 0.72) * auraStrength;
-        const mix = dist;
-        const r = Math.round((ar * (1 - mix) + sr * mix) * falloff * 0.78);
-        const g = Math.round((ag * (1 - mix) + sg * mix) * falloff * 0.78);
-        const b = Math.round((ab * (1 - mix) + sb * mix) * falloff * 0.78);
+        const falloff = Math.max(0.14, 1 - dist * 0.75) * auraStrength;
+        const r = Math.round((ar * (1 - dist) + sr * dist) * falloff * 0.72);
+        const g = Math.round((ag * (1 - dist) + sg * dist) * falloff * 0.72);
+        const b = Math.round((ab * (1 - dist) + sb * dist) * falloff * 0.72);
         setPixel(fb, x, y, r, g, b, 1);
       }
     }
 
-    // 2. Full-width pixel-accurate Live Equalizer (symmetric on left & right wings of the 20x20 cover)
+    // 2. Full-width pixel-accurate Live Equalizer (2-LED bars with 1-LED gap on left & right wings)
     if (cfg.monitor2_live_eq) {
-      const leftWidth = coverX0;
-      const rightStart = coverX0 + 20;
-      const rightWidth = COLS - rightStart;
+      const leftEnd = coverX0 - 3;
+      const rightStart = coverX0 + COVER_SIZE + 3;
+      const wingMaxH = 34;
 
-      for (let x = 0; x < COLS; x++) {
-        if (x >= coverX0 && x < coverX0 + 20) continue; // Keep 20x20 cover crisp!
-        let bandIdx = 0;
-        if (x < leftWidth) {
-          // Low bass near center -> highs at outer left edge
-          const norm = 1 - x / Math.max(1, leftWidth - 1);
-          bandIdx = Math.min(15, Math.floor(norm * 15));
-        } else {
-          const norm = (x - rightStart) / Math.max(1, rightWidth - 1);
-          bandIdx = Math.min(15, Math.floor(norm * 15));
-        }
+      for (let x = 2; x < COLS - 2; x++) {
+        if (x >= leftEnd && x < rightStart) continue;
+        // 2-pixel wide bars with 1-pixel spacing
+        const localX = x < leftEnd ? (leftEnd - 1 - x) : (x - rightStart);
+        if (localX % 3 === 2) continue;
+
+        const wingSpan = x < leftEnd ? Math.max(1, leftEnd - 2) : Math.max(1, COLS - 2 - rightStart);
+        const norm = localX / wingSpan;
+        const bandIdx = Math.min(15, Math.floor(norm * 15));
         const level = Math.max(0.05, smoothBands[bandIdx] || 0);
-        const barH = Math.min(20, Math.max(1, Math.round(level * 20)));
+        const barH = Math.min(wingMaxH, Math.max(1, Math.round(level * wingMaxH)));
         for (let h = 0; h < barH; h++) {
-          const y = 21 - h;
+          const y = 44 - h;
           const tip = h / Math.max(1, barH - 1);
           const br = Math.round(ar * (1 - tip * 0.65) + 255 * (tip * 0.65));
           const bg = Math.round(ag * (1 - tip * 0.65) + 255 * (tip * 0.65));
@@ -373,88 +371,93 @@ function render(now) {
       }
     }
 
-    // 3. True 20x20 pixel-art album cover centered at (coverX0, 1)
+    // 3. True 36x36 pixel-art album cover centered at (coverX0, 5)
     if (coverReady && coverPixels) {
-      for (let py = 0; py < 20; py++) {
-        for (let px = 0; px < 20; px++) {
-          const idx = (py * 20 + px) * 4;
+      for (let py = 0; py < COVER_SIZE; py++) {
+        for (let px = 0; px < COVER_SIZE; px++) {
+          const idx = (py * COVER_SIZE + px) * 4;
           setPixel(fb, coverX0 + px, coverY0 + py, coverPixels[idx], coverPixels[idx+1], coverPixels[idx+2], 1);
         }
       }
     }
 
-    // 4. Translucent Weather Bar on top of cover (7px high: y=1..7, x=coverX0..coverX0+19)
+    // 4. Translucent Weather Bar on top of cover (9px high: y=5..13)
     if (cfg.spotify_show_weather && state.weather && state.weather.temp !== undefined) {
-      for (let y = 1; y <= 7; y++) {
-        for (let x = coverX0; x < coverX0 + 20; x++) {
-          setPixel(fb, x, y, 0, 0, 0, 0.65);
+      for (let y = coverY0; y < coverY0 + 9; y++) {
+        for (let x = coverX0; x < coverX0 + COVER_SIZE; x++) {
+          setPixel(fb, x, y, 0, 0, 0, 0.62);
         }
       }
       const tempText = `${Math.round(state.weather.temp)}°`;
       const tw = measureBitmapText(tempText);
-      drawBitmapText(fb, tempText, coverX0 + Math.floor((20 - tw) / 2), 1, 255, 255, 255, coverX0, coverX0 + 19);
+      drawBitmapText(fb, tempText, coverX0 + Math.floor((COVER_SIZE - tw) / 2), coverY0 + 1, 255, 255, 255, coverX0, coverX0 + COVER_SIZE - 1);
     }
 
-    // 5. Full-width divider line (y=22) + white center dot
-    const divR = Math.min(255, Math.round(ar * 0.9));
-    const divG = Math.min(255, Math.round(ag * 0.9));
-    const divB = Math.min(255, Math.round(ab * 0.9));
+    // 5. Full-width divider line (y=48) + white center dot
+    const divR = Math.min(255, Math.round(ar * 0.85));
+    const divG = Math.min(255, Math.round(ag * 0.85));
+    const divB = Math.min(255, Math.round(ab * 0.85));
     for (let x = 0; x < COLS; x++) {
-      setPixel(fb, x, 22, divR, divG, divB, 1);
+      setPixel(fb, x, 48, divR, divG, divB, 1);
     }
     const midX = Math.floor(COLS / 2);
-    setPixel(fb, midX, 22, 255, 255, 255, 1);
-    if (COLS % 2 === 0) setPixel(fb, midX - 1, 22, 255, 255, 255, 1);
+    setPixel(fb, midX, 48, 255, 255, 255, 1);
+    if (COLS % 2 === 0) setPixel(fb, midX - 1, 48, 255, 255, 255, 1);
 
-    // 6. Full-width 60 FPS pixel-bitmap marquee (y=24..30)
+    // 6. Full-width 60 FPS pixel-bitmap marquee (y=51..57)
     const label = `${(sp.artist || '').toUpperCase()}  •  ${(sp.title || 'SPOTIFY').toUpperCase()}`;
     if (label !== lastMarqueeKey) {
       lastMarqueeKey = label;
-      marqueeOffset = 6;
+      marqueeOffset = 10;
     }
     const textW = measureBitmapText(label);
-    const gap = 14;
-    if (textW <= COLS - 2) {
-      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 24, 255, 255, 255);
+    const gap = 22;
+    if (textW <= COLS - 6) {
+      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 51, 255, 255, 255);
     } else {
-      marqueeOffset -= 11 * dt; // 11 LEDs/sec smooth 60 FPS pixel scroll
+      marqueeOffset -= 18 * dt; // 18 LEDs/sec smooth 60 FPS pixel scroll
       if (marqueeOffset < -(textW + gap)) {
         marqueeOffset += (textW + gap);
       }
-      drawBitmapText(fb, label, marqueeOffset, 24, 255, 255, 255);
-      drawBitmapText(fb, label, marqueeOffset + textW + gap, 24, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset, 51, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset + textW + gap, 51, 255, 255, 255);
     }
 
-    // 7. Full-width 1px progress bar at y=31
+    // 7. Sleek progress bar at y=61
     const dur = sp.duration_seconds || 0;
     const prog = sp.progress_seconds || 0;
     if (dur > 0) {
-      const fillCols = Math.round(Math.max(0, Math.min(1, prog / dur)) * COLS);
-      for (let x = 0; x < COLS; x++) {
-        if (x < fillCols) {
-          setPixel(fb, x, 31, ar, ag, ab, 1);
+      const barPad = 8;
+      const barW = COLS - barPad * 2;
+      const fillCols = Math.round(Math.max(0, Math.min(1, prog / dur)) * barW);
+      for (let i = 0; i < barW; i++) {
+        const x = barPad + i;
+        if (i < fillCols) {
+          setPixel(fb, x, 61, ar, ag, ab, 1);
         } else {
-          setPixel(fb, x, 31, 24, 28, 38, 1);
+          setPixel(fb, x, 61, 24, 28, 38, 1);
         }
       }
     }
   } else if (liveFrameReady) {
-    // Center 32x32 Hub frame with matching edge aura on widescreen wings
+    // Scale 32x32 Hub frame 2x -> 64x64 crisp LEDs centered, with matching edge aura on wings
     const data32 = frame32Ctx.getImageData(0, 0, 32, 32).data;
-    const x0 = Math.floor((COLS - 32) / 2);
-    for (let y = 0; y < 32; y++) {
-      const leftIdx = (y * 32) * 4;
-      const rightIdx = (y * 32 + 31) * 4;
+    const x0 = Math.floor((COLS - 64) / 2);
+    for (let y = 0; y < 64; y++) {
+      const sy = Math.floor(y / 2);
+      const leftIdx = (sy * 32) * 4;
+      const rightIdx = (sy * 32 + 31) * 4;
       for (let x = 0; x < COLS; x++) {
-        if (x >= x0 && x < x0 + 32) {
-          const i = (y * 32 + (x - x0)) * 4;
+        if (x >= x0 && x < x0 + 64) {
+          const sx = Math.floor((x - x0) / 2);
+          const i = (sy * 32 + sx) * 4;
           setPixel(fb, x, y, data32[i], data32[i+1], data32[i+2], 1);
         } else if (x < x0) {
-          const fade = Math.max(0.08, 0.35 * (x / Math.max(1, x0)));
+          const fade = Math.max(0.06, 0.32 * (x / Math.max(1, x0)));
           setPixel(fb, x, y, Math.round(data32[leftIdx]*fade), Math.round(data32[leftIdx+1]*fade), Math.round(data32[leftIdx+2]*fade), 1);
         } else {
-          const dist = (x - (x0 + 32)) / Math.max(1, COLS - (x0 + 32));
-          const fade = Math.max(0.08, 0.35 * (1 - dist));
+          const dist = (x - (x0 + 64)) / Math.max(1, COLS - (x0 + 64));
+          const fade = Math.max(0.06, 0.32 * (1 - dist));
           setPixel(fb, x, y, Math.round(data32[rightIdx]*fade), Math.round(data32[rightIdx+1]*fade), Math.round(data32[rightIdx+2]*fade), 1);
         }
       }
