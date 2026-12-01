@@ -105,6 +105,8 @@ let lastFrameFetch = 0;
 let marqueeOffset = 0;
 let lastMarqueeKey = '';
 let lastTs = performance.now();
+let lastProgValue = 0;
+let lastProgAt = performance.now();
 
 // Crisp 5x7 pixel bitmap font (matching H6630 LED matrix)
 const FONT_5X7 = {
@@ -228,6 +230,10 @@ async function pollState() {
       const next = await res.json();
       state = next;
       const sp = next.spotify || {};
+      if (typeof sp.progress_seconds === 'number') {
+        lastProgValue = sp.progress_seconds;
+        lastProgAt = performance.now();
+      }
       const tKey = `${sp.artist || ''}|${sp.title || ''}|${next.has_cover}`;
       if (tKey !== coverTrackKey && next.has_cover) {
         coverTrackKey = tKey;
@@ -429,9 +435,9 @@ function render(now) {
     const auraStrength = Math.min(1.0, 0.40 + sineBreath * 0.22 + audioBoost * 0.62);
 
     const coverX0 = Math.floor((COLS - COVER_SIZE) / 2);
-    const coverY0 = 5;
+    const coverY0 = 4;
 
-    for (let y = 0; y < 48; y++) {
+    for (let y = 0; y < 46; y++) {
       const cy = Math.max(0, Math.min(COVER_SIZE - 1, y - coverY0));
       for (let x = 0; x < COLS; x++) {
         let er = ar, eg = ag, eb = ab;
@@ -472,7 +478,7 @@ function render(now) {
         const level = Math.max(0.05, smoothBands[bandIdx] || 0);
         const barH = Math.min(wingMaxH, Math.max(1, Math.round(level * wingMaxH)));
         for (let h = 0; h < barH; h++) {
-          const y = 44 - h;
+          const y = 43 - h;
           const tip = h / Math.max(1, barH - 1);
           const br = Math.round(ar * (1 - tip * 0.65) + 255 * (tip * 0.65));
           const bg = Math.round(ag * (1 - tip * 0.65) + 255 * (tip * 0.65));
@@ -578,18 +584,18 @@ function render(now) {
       drawClockCorner(fb, now);
     }
 
-    // 5. Full-width divider line (y=48) + white center dot
+    // 5. Full-width divider line (y=46) + white center dot
     const divR = Math.min(255, Math.round(ar * 0.85));
     const divG = Math.min(255, Math.round(ag * 0.85));
     const divB = Math.min(255, Math.round(ab * 0.85));
     for (let x = 0; x < COLS; x++) {
-      setPixel(fb, x, 48, divR, divG, divB, 1);
+      setPixel(fb, x, 46, divR, divG, divB, 1);
     }
     const midX = Math.floor(COLS / 2);
-    setPixel(fb, midX, 48, 255, 255, 255, 1);
-    if (COLS % 2 === 0) setPixel(fb, midX - 1, 48, 255, 255, 255, 1);
+    setPixel(fb, midX, 46, 255, 255, 255, 1);
+    if (COLS % 2 === 0) setPixel(fb, midX - 1, 46, 255, 255, 255, 1);
 
-    // 6. Full-width 60 FPS pixel-bitmap marquee (y=51..57)
+    // 6. Full-width 60 FPS pixel-bitmap marquee (y=48..54, 9x9 logo at y=47..55)
     const label = `${(sp.artist || '').toUpperCase()}  •  ${(sp.title || 'SPOTIFY').toUpperCase()}`;
     if (label !== lastMarqueeKey) {
       lastMarqueeKey = label;
@@ -598,31 +604,52 @@ function render(now) {
     const textW = measureBitmapText(label);
     const gap = 22;
     if (textW <= COLS - 6) {
-      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 51, 255, 255, 255);
+      drawBitmapText(fb, label, Math.floor((COLS - textW) / 2), 48, 255, 255, 255);
     } else {
       marqueeOffset -= marqueeSpeed * dt; // Configurable 60 FPS pixel scroll
       if (marqueeOffset < -(textW + gap)) {
         marqueeOffset += (textW + gap);
       }
-      drawBitmapText(fb, label, marqueeOffset, 51, 255, 255, 255);
-      drawBitmapText(fb, label, marqueeOffset + textW + gap, 51, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset, 48, 255, 255, 255);
+      drawBitmapText(fb, label, marqueeOffset + textW + gap, 48, 255, 255, 255);
     }
 
-    // 7. Sleek progress bar at y=61
+    // 7. Track current time (left), progress bar + playhead (middle), and end time (right) at y=57..63
     const dur = sp.duration_seconds || 0;
-    const prog = sp.progress_seconds || 0;
+    const rawProg = sp.playing ? (lastProgValue + (now - lastProgAt) / 1000) : (sp.progress_seconds || 0);
+    const prog = dur > 0 ? Math.max(0, Math.min(dur, rawProg)) : 0;
     if (dur > 0) {
-      const barPad = 8;
-      const barW = COLS - barPad * 2;
-      const fillCols = Math.round(Math.max(0, Math.min(1, prog / dur)) * barW);
+      const fmtTime = (sec) => {
+        const s = Math.max(0, Math.floor(sec));
+        return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+      };
+      const curStr = fmtTime(prog);
+      const endStr = fmtTime(dur);
+      const curW = measureBitmapText(curStr);
+      const endW = measureBitmapText(endStr);
+
+      drawBitmapText(fb, curStr, 2, 57, 220, 228, 240);
+      drawBitmapText(fb, endStr, COLS - endW - 2, 57, 170, 180, 198);
+
+      const barStart = 2 + curW + 3;
+      const barEnd = COLS - endW - 2 - 3;
+      const barW = Math.max(8, barEnd - barStart);
+      const pct = Math.max(0, Math.min(1, prog / dur));
+      const fillCols = Math.round(pct * barW);
+      const headX = Math.min(barEnd - 1, Math.max(barStart, barStart + fillCols - 1));
+
       for (let i = 0; i < barW; i++) {
-        const x = barPad + i;
+        const x = barStart + i;
         if (i < fillCols) {
-          setPixel(fb, x, 61, ar, ag, ab, 1);
+          setPixel(fb, x, 60, ar, ag, ab, 1);
         } else {
-          setPixel(fb, x, 61, 24, 28, 38, 1);
+          setPixel(fb, x, 60, 28, 34, 46, 1);
         }
       }
+      // Bright playhead dot
+      setPixel(fb, headX, 59, 255, 255, 255, 1);
+      setPixel(fb, headX, 60, 255, 255, 255, 1);
+      setPixel(fb, headX, 61, 255, 255, 255, 1);
     }
   } else if (liveFrameReady) {
     // Scale 32x32 Hub frame 2x -> 64x64 crisp LEDs centered, with matching edge aura on wings
