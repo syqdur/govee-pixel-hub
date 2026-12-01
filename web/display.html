@@ -273,9 +273,23 @@ function setPixel(buf, x, y, r, g, b, alpha = 1) {
   }
 }
 
+const SPOTIFY_LOGO_7X7 = [
+  '0111110',
+  '1222211',
+  '1111111',
+  '1122211',
+  '1111111',
+  '1122111',
+  '0111110',
+];
+
 function measureBitmapText(text) {
   let w = 0;
   for (const ch of text) {
+    if (ch === '•') {
+      w += 7 + 1;
+      continue;
+    }
     const g = FONT_5X7[ch] || FONT_5X7[ch.toUpperCase()] || FONT_5X7[' '];
     w += g[0].length + 1;
   }
@@ -285,6 +299,25 @@ function measureBitmapText(text) {
 function drawBitmapText(buf, text, startX, startY, r, g, b, clipMinX = 0, clipMaxX = COLS - 1) {
   let cursorX = Math.round(startX);
   for (const ch of text) {
+    if (ch === '•') {
+      const gw = 7;
+      if (cursorX + gw >= clipMinX && cursorX <= clipMaxX) {
+        for (let row = 0; row < 7; row++) {
+          const line = SPOTIFY_LOGO_7X7[row];
+          for (let col = 0; col < gw; col++) {
+            const px = cursorX + col;
+            if (px < clipMinX || px > clipMaxX) continue;
+            if (line[col] === '1') {
+              setPixel(buf, px, startY + row, 29, 185, 84, 1);
+            } else if (line[col] === '2') {
+              setPixel(buf, px, startY + row, 10, 16, 12, 1);
+            }
+          }
+        }
+      }
+      cursorX += gw + 1;
+      continue;
+    }
     const glyph = FONT_5X7[ch] || FONT_5X7[ch.toUpperCase()] || FONT_5X7[' '];
     const gw = glyph[0].length;
     if (cursorX + gw >= clipMinX && cursorX <= clipMaxX) {
