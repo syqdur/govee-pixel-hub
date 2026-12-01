@@ -8,8 +8,10 @@ import sys
 import time
 from typing import Any, Dict, List, Optional
 
+from core.audio_fft import AudioSpectrumMonitor
 from core.ble_driver import BleDriver
 from core.lan_control import DEFAULT_LAN_IP, is_night_time, set_lan_brightness
+from core.monitor2 import Monitor2Controller
 from core.priority_manager import PriorityManager
 from core.tray_icon import HubTrayIcon
 from core.web_server import PixelWebServer
@@ -151,6 +153,10 @@ DEFAULT_CONFIG = {
     "wow_enabled": True,
     "show_paused_spotify": False,
     "web_port": 5000,
+    "monitor2_enabled": False,
+    "monitor2_live_eq": True,
+    "monitor2_audio_breath": True,
+    "monitor2_led_matrix": True,
 }
 
 
@@ -192,6 +198,8 @@ class PixelHub:
         self.running = False
         self._last_night_state: Optional[bool] = None
         self.tray_icon: Optional[HubTrayIcon] = None
+        self.audio_fft = AudioSpectrumMonitor()
+        self.monitor2 = Monitor2Controller(OUTPUT / "monitor2-profile")
 
     def _load_config(self) -> Dict[str, Any]:
         if not self.config_path.exists():
@@ -234,6 +242,42 @@ class PixelHub:
             self.wow.enabled = bool(updates["wow_enabled"])
         if any(k.startswith("night_") or k == "day_brightness" for k in updates):
             self.apply_night_brightness(force=True)
+        if "monitor2_enabled" in updates:
+            if updates["monitor2_enabled"]:
+                self.open_monitor2()
+            else:
+                self.monitor2.close_display()
+
+    def open_monitor2(self) -> Dict[str, Any]:
+        port = getattr(self.web_server, "port", self.config.get("web_port", 5000))
+        return self.monitor2.open_display(f"http://127.0.0.1:{port}/display")
+
+    def get_display_state(self) -> Dict[str, Any]:
+        active = self.priority_manager.get_active_plugin()
+        audio = self.audio_fft.get_spectrum() if (self.config.get("monitor2_live_eq", True) or self.config.get("monitor2_audio_breath", True)) else {
+            "bands": [0.0] * 16, "bass": 0.0, "level": 0.0, "active": False
+        }
+        return {
+            "active_plugin": active.name if active else "none",
+            "spotify": self.spotify.get_status_info(),
+            "has_cover": bool(getattr(self.spotify, "_cached_hires_cover", None)),
+            "weather": self.weather.get_status_info(),
+            "clock": self.clock.get_status_info(),
+            "timer": self.timer.get_status_info(),
+            "audio": audio,
+            "monitor2_open": self.monitor2.is_running(),
+            "config": {
+                "monitor2_enabled": bool(self.config.get("monitor2_enabled", False)),
+                "monitor2_live_eq": bool(self.config.get("monitor2_live_eq", True)),
+                "monitor2_audio_breath": bool(self.config.get("monitor2_audio_breath", True)),
+                "monitor2_led_matrix": bool(self.config.get("monitor2_led_matrix", True)),
+                "spotify_show_weather": bool(self.config.get("spotify_show_weather", True)),
+                "spotify_ambient_breath": bool(self.config.get("spotify_ambient_breath", True)),
+                "clock_style": self.config.get("clock_style", "digital"),
+                "clock_theme": self.config.get("clock_theme", "auto"),
+                "clock_color": self.config.get("clock_color", "#00e5ff"),
+            },
+        }
 
     def apply_night_brightness(self, force: bool = False) -> None:
         if not self.config.get("night_mode_enabled", False):
@@ -303,6 +347,8 @@ class PixelHub:
         if not max_seconds:
             self.tray_icon = HubTrayIcon(self, loop)
             self.tray_icon.start()
+            if self.config.get("monitor2_enabled", False):
+                self.open_monitor2()
 
         # Initialize plugins (let first upload establish the BLE link cleanly)
         for p in self.plugins:
@@ -380,6 +426,8 @@ class PixelHub:
                     await asyncio.sleep(backoff)
         finally:
             self.running = False
+            self.monitor2.close_display()
+            self.audio_fft.stop()
             if self.tray_icon:
                 self.tray_icon.stop()
             poll_task.cancel()

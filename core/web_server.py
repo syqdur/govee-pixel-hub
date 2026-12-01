@@ -40,6 +40,32 @@ class PixelWebHandler(BaseHTTPRequestHandler):
                 self.send_error(404, "Index file not found")
             return
 
+        if path == "/display":
+            display_file = self.web_dir / "display.html"
+            if display_file.exists():
+                self._send_bytes(display_file.read_bytes(), "text/html; charset=utf-8")
+            else:
+                self.send_error(404, "Display file not found")
+            return
+
+        if path == "/api/display-state":
+            if self.hub_manager:
+                self._send_json(self.hub_manager.get_display_state())
+            else:
+                self._send_json({"active_plugin": "none"})
+            return
+
+        if path == "/api/spotify-cover":
+            cover = getattr(getattr(self.hub_manager, "spotify", None), "_cached_hires_cover", None) if self.hub_manager else None
+            if cover:
+                self._send_bytes(cover, "image/png")
+            else:
+                self._send_bytes(
+                    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82",
+                    "image/png",
+                )
+            return
+
         if path == "/api/status":
             if self.hub_manager:
                 self._send_json(self.hub_manager.get_full_status())
@@ -157,6 +183,19 @@ class PixelWebHandler(BaseHTTPRequestHandler):
             if self.hub_manager and body:
                 self.hub_manager.update_config(body)
                 self._send_json({"success": True, "config": self.hub_manager.config})
+            else:
+                self._send_json({"success": False}, 400)
+            return
+
+        if path == "/api/monitor2":
+            if self.hub_manager:
+                action = body.get("action", "open")
+                if action == "close":
+                    self.hub_manager.update_config({"monitor2_enabled": False})
+                    self._send_json({"success": True, "open": False})
+                else:
+                    self.hub_manager.update_config({"monitor2_enabled": True})
+                    self._send_json({"success": True, "open": True})
             else:
                 self._send_json({"success": False}, 400)
             return

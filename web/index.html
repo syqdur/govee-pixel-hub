@@ -575,6 +575,43 @@
         </div>
       </div>
 
+      <!-- Monitor 2 Fake Hub Card -->
+      <div class="card">
+        <div class="card-title-row">
+          <h2>🖥️ 2. Monitor Fake-Hub (60 FPS + Live-Equalizer)</h2>
+          <label class="switch">
+            <input type="checkbox" id="monitor2EnabledToggle" onchange="toggleConfig('monitor2_enabled', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>Live-Equalizer (System-Audio FFT):</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2LiveEqToggle" checked onchange="toggleConfig('monitor2_live_eq', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>Hintergrund-Atmen synchron zum Bass:</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2AudioBreathToggle" checked onchange="toggleConfig('monitor2_audio_breath', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div class="stat-row" style="margin-top: 6px; align-items: center;">
+          <span>LED-Matrix-Raster (32×32 Look):</span>
+          <label class="switch">
+            <input type="checkbox" id="monitor2LedMatrixToggle" checked onchange="toggleConfig('monitor2_led_matrix', this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+        <div style="display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap;">
+          <button class="btn" onclick="fetch('/api/monitor2', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'open'})}).then(loadStatus)">Auf 2. Monitor öffnen</button>
+          <button class="btn" style="background: rgba(255,255,255,0.08);" onclick="fetch('/api/monitor2', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({action:'close'})}).then(loadStatus)">Schließen</button>
+          <a class="btn" style="background: rgba(255,255,255,0.08); text-decoration: none;" href="/display" target="_blank">Im Tab öffnen</a>
+        </div>
+      </div>
+
       <!-- Weather & Forecast Card -->
       <div class="card">
         <div class="card-title-row">
@@ -873,6 +910,18 @@
           }
           if (document.getElementById('spotifyClockOnPauseToggle')) {
             document.getElementById('spotifyClockOnPauseToggle').checked = data.config.show_paused_spotify === false;
+          }
+          if (document.getElementById('monitor2EnabledToggle')) {
+            document.getElementById('monitor2EnabledToggle').checked = !!data.config.monitor2_enabled;
+          }
+          if (document.getElementById('monitor2LiveEqToggle')) {
+            document.getElementById('monitor2LiveEqToggle').checked = data.config.monitor2_live_eq !== false;
+          }
+          if (document.getElementById('monitor2AudioBreathToggle')) {
+            document.getElementById('monitor2AudioBreathToggle').checked = data.config.monitor2_audio_breath !== false;
+          }
+          if (document.getElementById('monitor2LedMatrixToggle')) {
+            document.getElementById('monitor2LedMatrixToggle').checked = data.config.monitor2_led_matrix !== false;
           }
           if (document.getElementById('clockEnabled')) {
             document.getElementById('clockEnabled').checked = data.config.idle_clock !== false;

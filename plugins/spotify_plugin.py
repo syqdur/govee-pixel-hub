@@ -34,6 +34,7 @@ class SpotifyPlugin(PluginBase):
         self._manager = None
         self._cached_track_key = None
         self._cached_thumbnail = None
+        self._cached_hires_cover = None
 
     async def poll(self) -> None:
         try:
@@ -108,6 +109,16 @@ class SpotifyPlugin(PluginBase):
                         thumbnail_data = None
                 self._cached_track_key = current_key
                 self._cached_thumbnail = thumbnail_data
+                if raw_bytes:
+                    try:
+                        with Image.open(io.BytesIO(raw_bytes)) as orig:
+                            hires_buf = io.BytesIO()
+                            ImageOps.fit(orig.convert("RGB"), (256, 256), method=Image.Resampling.LANCZOS).save(hires_buf, format="PNG")
+                            self._cached_hires_cover = hires_buf.getvalue()
+                    except Exception:
+                        self._cached_hires_cover = None
+                else:
+                    self._cached_hires_cover = None
 
             timeline = None
             try:
