@@ -107,6 +107,9 @@ let lastMarqueeKey = '';
 let lastTs = performance.now();
 let lastProgValue = 0;
 let lastProgAt = performance.now();
+let lastProgTrackKey = '';
+let lastRawProg = -1;
+let lastProgPlaying = false;
 
 // Crisp 5x7 pixel bitmap font (matching H6630 LED matrix)
 const FONT_5X7 = {
@@ -230,11 +233,16 @@ async function pollState() {
       const next = await res.json();
       state = next;
       const sp = next.spotify || {};
-      if (typeof sp.progress_seconds === 'number') {
-        lastProgValue = sp.progress_seconds;
+      const tKey = `${sp.artist || ''}|${sp.title || ''}|${next.has_cover}`;
+      const rawProg = typeof sp.progress_seconds === 'number' ? sp.progress_seconds : 0;
+      const isPlaying = !!sp.playing;
+      if (tKey !== lastProgTrackKey || isPlaying !== lastProgPlaying || Math.abs(rawProg - lastRawProg) > 0.6) {
+        lastProgTrackKey = tKey;
+        lastProgPlaying = isPlaying;
+        lastRawProg = rawProg;
+        lastProgValue = rawProg;
         lastProgAt = performance.now();
       }
-      const tKey = `${sp.artist || ''}|${sp.title || ''}|${next.has_cover}`;
       if (tKey !== coverTrackKey && next.has_cover) {
         coverTrackKey = tKey;
         const img = new Image();

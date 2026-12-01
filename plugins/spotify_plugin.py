@@ -35,6 +35,7 @@ class SpotifyPlugin(PluginBase):
         self._cached_track_key = None
         self._cached_thumbnail = None
         self._cached_hires_cover = None
+        self._pos_anchor = (0.0, 0.0, False, None, 0.0)  # (pos, mono, playing, track_key, raw_pos)
 
     async def poll(self) -> None:
         try:
@@ -124,7 +125,21 @@ class SpotifyPlugin(PluginBase):
             try:
                 tl = found_session.get_timeline_properties()
                 if tl and tl.end_time.total_seconds() > 0:
-                    timeline = (tl.position.total_seconds(), tl.end_time.total_seconds())
+                    raw_pos = max(0.0, tl.position.total_seconds())
+                    dur_sec = tl.end_time.total_seconds()
+                    now_mono = time.monotonic()
+                    a_pos, a_mono, a_play, a_key, a_raw = self._pos_anchor
+                    if current_key != a_key:
+                        # Avoid carrying over stale position from the previous track on skip
+                        init_pos = 0.0 if (raw_pos > 5.0 and abs(raw_pos - a_raw) < 0.5) else raw_pos
+                        self._pos_anchor = (init_pos, now_mono, playing, current_key, raw_pos)
+                    elif abs(raw_pos - a_raw) > 0.35 or playing != a_play:
+                        cur_est = a_pos + ((now_mono - a_mono) if a_play else 0.0)
+                        use_pos = raw_pos if abs(raw_pos - a_raw) > 0.35 else cur_est
+                        self._pos_anchor = (use_pos, now_mono, playing, current_key, raw_pos)
+                    a_pos, a_mono, a_play, _, _ = self._pos_anchor
+                    live_pos = min(dur_sec, max(0.0, a_pos + ((now_mono - a_mono) if a_play else 0.0)))
+                    timeline = (live_pos, dur_sec)
             except Exception:
                 pass
 
@@ -199,12 +214,18 @@ class SpotifyPlugin(PluginBase):
         info = super().get_status_info()
         if self.media_state:
             track, _, playing, timeline = self.media_state
+            prog = None
+            dur = None
+            if timeline:
+                dur = timeline[1]
+                a_pos, a_mono, a_play, _, _ = self._pos_anchor
+                prog = min(dur, max(0.0, a_pos + ((time.monotonic() - a_mono) if a_play else 0.0)))
             info.update({
                 "title": track.get("title"),
                 "artist": track.get("artist"),
                 "playing": playing,
-                "progress_seconds": timeline[0] if timeline else None,
-                "duration_seconds": timeline[1] if timeline else None,
+                "progress_seconds": prog,
+                "duration_seconds": dur,
             })
         else:
             info.update({"title": None, "artist": None, "playing": False})
