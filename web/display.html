@@ -279,6 +279,46 @@ function setPixel(buf, x, y, r, g, b, alpha = 1) {
   }
 }
 
+const FONT_3X5 = {
+  '0': ['111','101','101','101','111'],
+  '1': ['010','110','010','010','111'],
+  '2': ['111','001','111','100','111'],
+  '3': ['111','001','111','001','111'],
+  '4': ['101','101','111','001','001'],
+  '5': ['111','100','111','001','111'],
+  '6': ['111','100','111','101','111'],
+  '7': ['111','001','001','001','001'],
+  '8': ['111','101','111','101','111'],
+  '9': ['111','101','111','001','111'],
+  ':': ['0','1','0','1','0'],
+};
+
+function measureMiniText(text) {
+  let w = 0;
+  for (const ch of text) {
+    const g = FONT_3X5[ch];
+    w += (g ? g[0].length : 2) + 1;
+  }
+  return Math.max(0, w - 1);
+}
+
+function drawMiniText(buf, text, startX, startY, r, g, b) {
+  let cursorX = Math.round(startX);
+  for (const ch of text) {
+    const glyph = FONT_3X5[ch];
+    if (!glyph) { cursorX += 3; continue; }
+    const gw = glyph[0].length;
+    for (let row = 0; row < 5; row++) {
+      for (let col = 0; col < gw; col++) {
+        if (glyph[row][col] === '1') {
+          setPixel(buf, cursorX + col, startY + row, r, g, b, 1);
+        }
+      }
+    }
+    cursorX += gw + 1;
+  }
+}
+
 const SPOTIFY_LOGO_9X9 = [
   '001111100',
   '011111110',
@@ -625,14 +665,14 @@ function render(now) {
       };
       const curStr = fmtTime(prog);
       const endStr = fmtTime(dur);
-      const curW = measureBitmapText(curStr);
-      const endW = measureBitmapText(endStr);
+      const curW = measureMiniText(curStr);
+      const endW = measureMiniText(endStr);
 
-      drawBitmapText(fb, curStr, 2, 57, 220, 228, 240);
-      drawBitmapText(fb, endStr, COLS - endW - 2, 57, 170, 180, 198);
+      drawMiniText(fb, curStr, 3, 58, 210, 220, 235);
+      drawMiniText(fb, endStr, COLS - endW - 3, 58, 155, 166, 185);
 
-      const barStart = 2 + curW + 3;
-      const barEnd = COLS - endW - 2 - 3;
+      const barStart = 3 + curW + 3;
+      const barEnd = COLS - endW - 3 - 3;
       const barW = Math.max(8, barEnd - barStart);
       const pct = Math.max(0, Math.min(1, prog / dur));
       const fillCols = Math.round(pct * barW);
@@ -646,7 +686,7 @@ function render(now) {
           setPixel(fb, x, 60, 28, 34, 46, 1);
         }
       }
-      // Bright playhead dot
+      // Subtle 3px tall playhead dot
       setPixel(fb, headX, 59, 255, 255, 255, 1);
       setPixel(fb, headX, 60, 255, 255, 255, 1);
       setPixel(fb, headX, 61, 255, 255, 255, 1);
