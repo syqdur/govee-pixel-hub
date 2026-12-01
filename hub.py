@@ -417,7 +417,7 @@ class PixelHub:
                                 thumb = getattr(self.spotify, "_cached_thumbnail", None)
                                 render_label = "ambient"
                                 key = ("companion_ambient", track_key)
-                                custom_render = lambda t=thumb: scenes.ambient_companion_scene(t)
+                                custom_render = lambda t=thumb: (scenes.ambient_companion_scene(t), 4200)
 
                         now = time.monotonic()
 
