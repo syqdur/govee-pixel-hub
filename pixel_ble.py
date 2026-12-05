@@ -67,7 +67,7 @@ class BlePixelClient:
             self.cached_device,
             encryption=Encryption.AES_RC4_PSK,
             unlock_frames=unlock,
-            idle_disconnect=86400.0,
+            idle_disconnect=3.0,
         )
         await self.connection.connect()
 
